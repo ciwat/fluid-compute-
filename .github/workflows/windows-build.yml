@@ -23,7 +23,9 @@ jobs:
       - name: Add external to Max SDK build
         shell: pwsh
         run: |
-          Copy-Item -Recurse -Force ./source ./max-sdk/source/fluid.compute
+          New-Item -ItemType Directory -Force ./max-sdk/source/fluid.compute | Out-Null
+          Copy-Item -Recurse -Force ./source/* ./max-sdk/source/fluid.compute/
+          Get-ChildItem ./max-sdk/source/fluid.compute -Recurse | Select-Object FullName
           Add-Content ./max-sdk/CMakeLists.txt "`nadd_subdirectory(source/fluid.compute)"
 
       - name: Configure x64 build
