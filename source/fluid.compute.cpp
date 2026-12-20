@@ -45,18 +45,25 @@ static bool fluid_compute_write_matrix(t_fluid_compute* x) {
     jit_object_method(matrix, _jit_sym_getdata, &data);
 
     const auto particle_count = x->system->count();
+    // Accept 1-D (dim[0] >= count) or 2-D matrices (dim[0]*dim[1] >= count, row-major fill).
+    const long dim0 = info.dimcount >= 1 ? info.dim[0] : 0;
+    const long dim1 = info.dimcount >= 2 ? info.dim[1] : 1;
+    const bool two_d = info.dimcount >= 2 && dim1 > 1;
+    const long long capacity = static_cast<long long>(dim0) * (two_d ? dim1 : 1);
     if (!data || info.type != _jit_sym_float32 || info.planecount != 3 ||
-        info.dimcount < 1 || info.dim[0] < static_cast<long>(particle_count) ||
-        (info.dimcount > 1 && info.dim[1] < 1)) {
+        info.dimcount < 1 || dim0 < 1 || capacity < static_cast<long long>(particle_count)) {
         object_error((t_object*)x,
-            "fluid.compute: output matrix must be 3-plane float32 with dim[0] >= particle count");
+            "fluid.compute: output matrix must be 3-plane float32 with dim[0]*dim[1] >= particle count");
         jit_object_method(matrix, _jit_sym_lock, saved_lock);
         return false;
     }
 
     const auto& positions = x->system->positions();
     for (std::uint32_t i = 0; i < particle_count; ++i) {
-        char* cell = data + static_cast<std::ptrdiff_t>(i) * info.dimstride[0];
+        const long col = static_cast<long>(i % static_cast<std::uint32_t>(dim0));
+        const long row = static_cast<long>(i / static_cast<std::uint32_t>(dim0));
+        char* cell = data + static_cast<std::ptrdiff_t>(col) * info.dimstride[0] +
+                     (two_d ? static_cast<std::ptrdiff_t>(row) * info.dimstride[1] : 0);
         auto* xyz = reinterpret_cast<float*>(cell);
         xyz[0] = positions[i].x;
         xyz[1] = positions[i].y;
@@ -106,10 +113,10 @@ static void fluid_compute_init(t_fluid_compute* x, t_atom_long count) {
 static void fluid_compute_matrix(t_fluid_compute* x, t_symbol* name) {
     if (!x || !name) return;
     x->matrix_name = name;
-    fluid_compute_emit(x);
+    if (jit_object_findregistered(name)) fluid_compute_emit(x);  // quiet if not created yet
 }
 static void fluid_compute_dt(t_fluid_compute* x, double value) {
-    if (x) x->dt = static_cast<float>(std::clamp(value, 0.0, 0.01));
+    if (x) x->dt = static_cast<float>(std::clamp(value, 0.0, 0.02));
 }
 static void fluid_compute_gravity(t_fluid_compute* x, double gx, double gy, double gz) {
     if (x && x->system)
@@ -119,15 +126,33 @@ static void fluid_compute_bounds(t_fluid_compute* x, double lo, double hi) {
     if (x && x->system)
         x->system->set_bounds(static_cast<float>(lo), static_cast<float>(hi));
 }
+static void fluid_compute_status_float(t_fluid_compute* x, const char* selector, double value) {
+    t_atom a;
+    atom_setfloat(&a, value);
+    fluid_compute_status(x, selector, 1, &a);
+}
+
+static void fluid_compute_param(t_fluid_compute* x, t_symbol* name, double value) {
+    if (!x || !x->system || !name) return;
+    if (!x->system->set_param(name->s_name, static_cast<float>(value)))
+        object_error((t_object*)x, "fluid.compute: unknown or invalid param \"%s\"", name->s_name);
+}
+
 static void fluid_compute_info(t_fluid_compute* x) {
     if (!x || !x->system) return;
-    t_atom count_atom;
-    atom_setlong(&count_atom, static_cast<t_atom_long>(x->system->count()));
-    fluid_compute_status(x, "particle_count", 1, &count_atom);
+    const FluidStepStats& st = x->system->stats();
+    t_atom a;
+    atom_setlong(&a, static_cast<t_atom_long>(x->system->count()));
+    fluid_compute_status(x, "particle_count", 1, &a);
+    atom_setlong(&a, static_cast<t_atom_long>(st.substeps));
+    fluid_compute_status(x, "substeps", 1, &a);
+    fluid_compute_status_float(x, "max_speed", st.max_speed);
+    fluid_compute_status_float(x, "density_ratio", st.mean_density_ratio);
+    fluid_compute_status_float(x, "step_ms", st.step_ms);
 }
 static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long, char* s) {
     if (m == ASSIST_INLET)
-        snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, matrix, emit, info");
+        snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, matrix, emit, info");
     else
         snprintf(s, 256, "jit_matrix output (left); status messages (right)");
 }
@@ -176,6 +201,7 @@ C74_EXPORT void ext_main(void*) {
     class_addmethod(c, (method)fluid_compute_dt, "dt", A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_gravity, "gravity", A_FLOAT, A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_bounds, "bounds", A_FLOAT, A_FLOAT, 0);
+    class_addmethod(c, (method)fluid_compute_param, "param", A_SYM, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_emit, "emit", 0);
     class_addmethod(c, (method)fluid_compute_info, "info", 0);
     class_register(CLASS_BOX, c);
