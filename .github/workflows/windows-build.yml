@@ -3,10 +3,30 @@ name: Windows Max external build
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
+# Pinned so a change in Cycling '74's `main` branches cannot silently break the
+# build. To upgrade, bump both SHAs and confirm the build still passes.
+env:
+  MAX_SDK_SHA: 15b6fe17eedc7c8a8b4ee249706d3aaf21e192fa
+  MAX_SDK_BASE_SHA: c03a2922a2a8ff149165a1e2ea134e9321d6e202
+
 jobs:
+  solver-tests:
+    # Pure C++ solver tests; no Max SDK or Windows needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build-tests
+      - name: Run tests
+        run: ctest --test-dir build-tests --output-on-failure
+
   build:
+    needs: solver-tests
     runs-on: windows-2022
     steps:
       - name: Check out fluid-compute
@@ -16,7 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Cycling74/max-sdk
-          ref: main
+          ref: ${{ env.MAX_SDK_SHA }}
           path: max-sdk
           submodules: recursive
 
@@ -27,6 +47,14 @@ jobs:
           Copy-Item -Recurse -Force ./source/* ./max-sdk/source/fluid.compute/
           Get-ChildItem ./max-sdk/source/fluid.compute -Recurse | Select-Object FullName
           Add-Content ./max-sdk/CMakeLists.txt "`nadd_subdirectory(source/fluid.compute)"
+
+      - name: Pin max-sdk-base
+        shell: pwsh
+        run: |
+          $path = "./max-sdk/CMakeLists.txt"
+          $text = Get-Content $path -Raw
+          if ($text -notmatch "GIT_TAG main") { throw "max-sdk CMakeLists no longer uses 'GIT_TAG main'; update this step" }
+          $text -replace "GIT_TAG main", "GIT_TAG $env:MAX_SDK_BASE_SHA" | Set-Content $path -NoNewline
 
       - name: Configure x64 build
         run: cmake -S max-sdk -B build -G "Visual Studio 17 2022" -A x64
