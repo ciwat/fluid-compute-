@@ -1,0 +1,51 @@
+name: Windows Max external build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Check out fluid-compute
+        uses: actions/checkout@v4
+
+      - name: Check out Cycling '74 Max SDK
+        uses: actions/checkout@v4
+        with:
+          repository: Cycling74/max-sdk
+          ref: main
+          path: max-sdk
+          submodules: recursive
+
+      - name: Add external to Max SDK build
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse -Force ./source ./max-sdk/source/fluid.compute
+          Add-Content ./max-sdk/CMakeLists.txt "`nadd_subdirectory(source/fluid.compute)"
+
+      - name: Configure x64 build
+        run: cmake -S max-sdk -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build fluid.compute
+        run: cmake --build build --config Release --target fluid.compute
+
+      - name: Locate external
+        shell: pwsh
+        run: |
+          $external = Get-ChildItem -Path ./build -Recurse -Filter "fluid.compute.mxe64" | Select-Object -First 1
+          if (-not $external) {
+            Get-ChildItem ./build -Recurse | Select-Object FullName
+            throw "fluid.compute.mxe64 was not produced"
+          }
+          "EXTERNAL_PATH=$($external.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Upload Max external
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluid-compute-windows-x64
+          path: ${{ env.EXTERNAL_PATH }}
+          if-no-files-found: error
+          retention-days: 30
