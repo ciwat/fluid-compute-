@@ -37,10 +37,10 @@ jobs:
       - name: Locate external
         shell: pwsh
         run: |
-          $external = Get-ChildItem -Path ./build -Recurse -Filter "fluid.compute.mxe64" | Select-Object -First 1
+          $external = Get-ChildItem -Path ./max-sdk/externals -Filter "fluid.compute.mxe64" -File | Select-Object -First 1
           if (-not $external) {
-            Get-ChildItem ./build -Recurse | Select-Object FullName
-            throw "fluid.compute.mxe64 was not produced"
+            Get-ChildItem ./max-sdk/externals -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
+            throw "fluid.compute.mxe64 was not produced in max-sdk/externals"
           }
           "EXTERNAL_PATH=$($external.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
