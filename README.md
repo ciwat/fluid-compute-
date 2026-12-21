@@ -4,7 +4,12 @@ Windows x64 Max 9 external prototype for particle integration and WCSPH fluid co
 
 ## Status
 
-The solver is a **multi-threaded CPU** WCSPH implementation behind an `IFluidSolver` interface. It is not yet a GPU implementation; the interface is the seam where a GPU backend will plug in (see Roadmap). The Max external has only been syntax-checked against stub headers and CI-built, **not yet load-tested in Max 9**.
+Two interchangeable WCSPH backends sit behind the `IFluidSolver` interface:
+
+- **cpu**: multi-threaded reference implementation (default).
+- **gpu**: Direct3D 11 compute (Windows, tuned for NVIDIA). Positions are read back to the CPU every frame to fill the Jitter matrix. See `docs/GPU_ARCHITECTURE.md` for what is and is not zero-copy.
+
+Neither the Max external nor the GPU backend has been load-tested in Max 9 or on a physical GPU yet. The GPU kernels are checked three ways: run on the CPU through a shim and compared with the CPU solver, compiled with Microsoft's `dxc`, and exercised end to end on WARP (software D3D11) in CI.
 
 ## Max object
 
@@ -31,8 +36,9 @@ Connect the left outlet to `jit.gl.mesh fluid_world @draw_mode points @point_siz
 | `emit` | write positions to the matrix again |
 | `gravity X Y Z`, `bounds MIN MAX` | environment |
 | `dt SECONDS` | frame time, clamped to 0 to 0.02 (default 1/120) |
+| `backend cpu` / `backend gpu` | switch solver, keeping particles. `gpu` that cannot start reports the reason and stays on the current backend |
 | `param NAME VALUE` | tune the solver, see below |
-| `info` | status outlet: `particle_count`, `substeps`, `max_speed`, `density_ratio`, `step_ms` |
+| `info` | status outlet: `backend`, `particle_count`, `substeps`, `max_speed`, `density_ratio`, `step_ms` |
 
 ### `param` names
 
@@ -48,6 +54,15 @@ Connect the left outlet to `jit.gl.mesh fluid_world @draw_mode points @point_siz
 | `cfl` | 0.4 | substep limit: `dt <= cfl * h / (c + max_speed)` |
 | `substeps` | 4 | cap on substeps per frame |
 | `threads` | 0 | 0 = auto (hardware concurrency, max 16) |
+
+### GPU backend notes
+
+- Picks an NVIDIA adapter when several are present, otherwise the first hardware adapter.
+- If the device fails while running, the object reports it, falls back to the CPU backend and **resets the particles** (GPU state cannot be trusted after a device loss).
+- `threads` is ignored on the GPU. `max_speed` and `density_ratio` arrive one frame late (read without stalling), so substep choices can lag a frame.
+- Neighbor-cell order is not deterministic on the GPU (atomic list building), so results match the CPU to rounding but are not bit-identical run to run.
+- `step_ms` on the GPU is the time from submitting a frame to having its positions back on the CPU.
+- Up to 4,000,000 particles are accepted; the Max object itself limits `init` to 1,000,000.
 
 ### Tuning `sound_speed`
 
@@ -71,15 +86,22 @@ cmake --build build-tests
 ctest --test-dir build-tests --output-on-failure
 ```
 
-They cover rest density of the initial lattice, grid neighbor search against brute force, 1-thread vs 4-thread bit-identical results, drop stability, NaN recovery and config handling.
+`solver_tests` cover rest density of the initial lattice, grid neighbor search against brute force, 1-thread vs 4-thread bit-identical results, drop stability, NaN recovery, config handling and backend switching.
+
+`hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories and stats with the CPU solver (no GPU needed).
+
+On Windows, `gpu_tests` runs the real D3D11 backend against the CPU solver. It uses WARP by default; pass `--hardware` to use the GPU, and set `REQUIRE_GPU=1` to make a missing device a failure instead of a skip.
+
+After editing `fluid_kernels.hlsl`, regenerate the embedded copy: `python3 tools/embed_hlsl.py` (CI fails if it is stale).
 
 ## Build
 
-A GitHub Actions workflow runs the solver tests on Ubuntu, then builds the Max external on Windows 2022 against Cycling '74 `max-sdk` using Visual Studio 2022 and uploads `fluid.compute.mxe64`. `max-sdk` and `max-sdk-base` are pinned by commit SHA (bump `MAX_SDK_SHA` / `MAX_SDK_BASE_SHA` in the workflow to upgrade). A successful CI compile does not replace a runtime load/render test in Max 9.
+A GitHub Actions workflow runs the portable tests on Ubuntu (also checking the generated HLSL header and compiling every kernel with `dxc`), the GPU tests on a Windows runner via WARP, then builds the Max external on Windows 2022 against Cycling '74 `max-sdk` using Visual Studio 2022 and uploads `fluid.compute.mxe64`. `max-sdk` and `max-sdk-base` are pinned by commit SHA (bump `MAX_SDK_SHA` / `MAX_SDK_BASE_SHA` in the workflow to upgrade). A successful CI compile does not replace a runtime load/render test in Max 9.
 
 ## Roadmap
 
-1. Runtime test in Max 9 (load, matrix output, `jit.gl.mesh` rendering).
-2. GPU backend implementing `IFluidSolver`: the sorted-cell grid maps directly to a GPU counting/radix sort, and the SoA-friendly passes map to compute kernels.
-3. Keep particle buffers on the GPU for rendering, which needs GL context sharing with Jitter. Until then, a GPU solver with readback into the matrix keeps the current interface.
-4. Boundary particles and better free-surface handling.
+1. Runtime test in Max 9 (load, matrix output, `jit.gl.mesh` rendering) and a run of `gpu_tests --hardware` on the target GPU.
+2. Orientation, scale and shape state for object particles, output as matrices for `jit.gl.multiple`.
+3. Keep particle buffers on the GPU for rendering. This needs a verified way to share resources with Jitter's GL context, which is the open question in `docs/GPU_ARCHITECTURE.md`.
+4. Coarse occupancy field and radial influence for rendering.
+5. Boundary particles and better free-surface handling.

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <string>
 #include <cstdio>
 
 typedef struct _fluid_compute {
@@ -85,9 +86,20 @@ static void fluid_compute_emit(t_fluid_compute* x) {
     }
 }
 
+static void fluid_compute_report_errors(t_fluid_compute* x) {
+    const std::string err = x->system->take_error();
+    if (!err.empty()) {
+        object_error((t_object*)x, "fluid.compute: %s", err.c_str());
+        t_atom a;
+        atom_setsym(&a, gensym(x->system->backend_name()));
+        fluid_compute_status(x, "backend", 1, &a);
+    }
+}
+
 static void fluid_compute_bang(t_fluid_compute* x) {
     if (!x || !x->system) return;
     x->system->step(x->dt);
+    fluid_compute_report_errors(x);
     fluid_compute_emit(x);
 }
 static void fluid_compute_step(t_fluid_compute* x) { fluid_compute_bang(x); }
@@ -95,6 +107,7 @@ static void fluid_compute_step(t_fluid_compute* x) { fluid_compute_bang(x); }
 static void fluid_compute_reset(t_fluid_compute* x) {
     if (!x || !x->system) return;
     x->system->reset();
+    fluid_compute_report_errors(x);
     fluid_compute_emit(x);
     fluid_compute_status(x, "reset");
 }
@@ -104,6 +117,7 @@ static void fluid_compute_init(t_fluid_compute* x, t_atom_long count) {
     const auto safe_count = static_cast<std::uint32_t>(
         std::clamp<t_atom_long>(count, 1, 1000000));
     x->system->resize(safe_count);
+    fluid_compute_report_errors(x);
     fluid_compute_emit(x);
     t_atom count_atom;
     atom_setlong(&count_atom, static_cast<t_atom_long>(safe_count));
@@ -138,10 +152,30 @@ static void fluid_compute_param(t_fluid_compute* x, t_symbol* name, double value
         object_error((t_object*)x, "fluid.compute: unknown or invalid param \"%s\"", name->s_name);
 }
 
+static void fluid_compute_backend(t_fluid_compute* x, t_symbol* name) {
+    if (!x || !x->system || !name) return;
+    FluidBackend wanted;
+    if (name == gensym("cpu")) wanted = FluidBackend::Cpu;
+    else if (name == gensym("gpu") || name == gensym("d3d11")) wanted = FluidBackend::GpuD3D11;
+    else {
+        object_error((t_object*)x, "fluid.compute: backend must be cpu or gpu");
+        return;
+    }
+    std::string error;
+    if (!x->system->set_backend(wanted, &error))
+        object_error((t_object*)x, "fluid.compute: could not switch backend: %s", error.c_str());
+    t_atom a;
+    atom_setsym(&a, gensym(x->system->backend_name()));
+    fluid_compute_status(x, "backend", 1, &a);
+    if (jit_object_findregistered(x->matrix_name)) fluid_compute_emit(x);
+}
+
 static void fluid_compute_info(t_fluid_compute* x) {
     if (!x || !x->system) return;
     const FluidStepStats& st = x->system->stats();
     t_atom a;
+    atom_setsym(&a, gensym(x->system->backend_name()));
+    fluid_compute_status(x, "backend", 1, &a);
     atom_setlong(&a, static_cast<t_atom_long>(x->system->count()));
     fluid_compute_status(x, "particle_count", 1, &a);
     atom_setlong(&a, static_cast<t_atom_long>(st.substeps));
@@ -152,7 +186,7 @@ static void fluid_compute_info(t_fluid_compute* x) {
 }
 static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long, char* s) {
     if (m == ASSIST_INLET)
-        snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, matrix, emit, info");
+        snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, emit, info");
     else
         snprintf(s, 256, "jit_matrix output (left); status messages (right)");
 }
@@ -202,6 +236,7 @@ C74_EXPORT void ext_main(void*) {
     class_addmethod(c, (method)fluid_compute_gravity, "gravity", A_FLOAT, A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_bounds, "bounds", A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_param, "param", A_SYM, A_FLOAT, 0);
+    class_addmethod(c, (method)fluid_compute_backend, "backend", A_SYM, 0);
     class_addmethod(c, (method)fluid_compute_emit, "emit", 0);
     class_addmethod(c, (method)fluid_compute_info, "info", 0);
     class_register(CLASS_BOX, c);

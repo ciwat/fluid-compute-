@@ -144,6 +144,29 @@ static void test_config() {
     CHECK(ps.config().max_substeps <= 32, "substeps not capped");
 }
 
+// 7. Backend switching keeps particles and reports unavailable backends.
+static void test_backend_switching() {
+    std::printf("backend switching\n");
+    ParticleSystem ps(500);
+    for (int i = 0; i < 3; ++i) ps.step(1.0f / 120.0f);
+    const auto before = ps.positions();
+    CHECK(ps.backend() == FluidBackend::Cpu, "should start on the CPU backend");
+    CHECK(ps.set_backend(FluidBackend::Cpu), "switching to the active backend must succeed");
+#if !defined(_WIN32)
+    std::string err;
+    CHECK(!ps.set_backend(FluidBackend::GpuD3D11, &err), "D3D11 must be unavailable off Windows");
+    CHECK(!err.empty(), "missing error message");
+    CHECK(ps.backend() == FluidBackend::Cpu, "backend changed despite failure");
+    CHECK(ps.positions().size() == before.size(), "particles lost after failed switch");
+#endif
+    CHECK(ps.take_error().empty(), "unexpected pending error");
+
+    const FluidStateView view = ps.state();
+    CHECK(view.kind == FluidStateKind::CpuArray, "CPU state kind");
+    CHECK(view.count == 500 && view.stride_bytes == sizeof(FluidParticle) && view.data != nullptr,
+          "CPU state view fields");
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -151,6 +174,7 @@ int main() {
     test_drop_stability();
     test_nan_recovery();
     test_config();
+    test_backend_switching();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

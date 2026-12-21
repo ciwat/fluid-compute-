@@ -1,4 +1,5 @@
 #include "fluid_sph_solver.h"
+#include "fluid_sph_common.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -7,7 +8,6 @@
 
 namespace {
 
-constexpr float kPi = 3.14159265358979323846f;
 constexpr std::size_t kMinParallel = 2048;
 constexpr unsigned kMaxThreads = 16;
 
@@ -41,34 +41,8 @@ public:
     explicit CpuFluidSolver(const FluidSPHConfig& c) { set_config(c); }
 
     void set_config(const FluidSPHConfig& c) override {
-        const FluidSPHConfig previous = config_;
-        config_ = c;
-        config_.support_radius = std::max(c.support_radius, 1.0e-4f);
-        config_.rest_density = std::max(c.rest_density, 1.0e-4f);
-        config_.particle_spacing = std::max(c.particle_spacing, 1.0e-4f);
-        config_.sound_speed = std::max(c.sound_speed, 1.0e-3f);
-        config_.viscosity = std::max(c.viscosity, 0.0f);
-        config_.restitution = std::clamp(c.restitution, 0.0f, 1.0f);
-        config_.cfl = std::clamp(c.cfl, 0.05f, 1.0f);
-        config_.max_substeps = std::clamp<std::uint32_t>(c.max_substeps, 1, 32);
-        config_.threads = std::min<std::uint32_t>(c.threads, kMaxThreads);
-        if (!(c.bounds_min < c.bounds_max)) {
-            config_.bounds_min = previous.bounds_min;
-            config_.bounds_max = previous.bounds_max;
-        }
-
-        const double h = config_.support_radius;
-        const double h6 = h * h * h * h * h * h;
-        d_.h2 = static_cast<float>(h * h);
-        d_.inv_h = static_cast<float>(1.0 / h);
-        d_.poly6 = static_cast<float>(315.0 / (64.0 * kPi * h6 * h * h * h));
-        d_.spiky = static_cast<float>(-45.0 / (kPi * h6));
-        d_.visc = static_cast<float>(45.0 / (kPi * h6));
-        const double spacing = config_.particle_spacing;
-        d_.mass = c.particle_mass > 0.0f
-                      ? std::max(c.particle_mass, 1.0e-8f)
-                      : static_cast<float>(config_.rest_density * spacing * spacing * spacing);
-        d_.stiffness = config_.rest_density * config_.sound_speed * config_.sound_speed;
+        config_ = fluid_sanitize_config(c, config_);
+        d_ = fluid_derive(config_);
     }
 
     const FluidSPHConfig& config() const noexcept override { return config_; }
@@ -81,17 +55,24 @@ public:
 
     const std::vector<FluidParticle>& particles() const noexcept override { return particles_; }
     const FluidStepStats& stats() const noexcept override { return stats_; }
+    const char* backend_name() const noexcept override { return "cpu"; }
+    FluidStateView state() const noexcept override {
+        return {FluidStateKind::CpuArray, static_cast<std::uint32_t>(particles_.size()),
+                static_cast<std::uint32_t>(sizeof(FluidParticle)), particles_.data(), nullptr};
+    }
+
+    void download_positions(std::vector<FluidVec3>& out) override {
+        out.resize(particles_.size());
+        for (std::size_t i = 0; i < particles_.size(); ++i)
+            out[i] = {particles_[i].px, particles_[i].py, particles_[i].pz};
+    }
 
     void step(float dt) override {
         if (particles_.empty() || !(dt > 0.0f)) return;
-        dt = std::min(dt, 0.02f);
         const auto t0 = std::chrono::steady_clock::now();
 
-        const float dt_cfl = config_.cfl * config_.support_radius /
-                             (config_.sound_speed + max_speed_);
-        const auto wanted = static_cast<std::uint32_t>(std::ceil(dt / dt_cfl));
-        const std::uint32_t substeps = std::clamp<std::uint32_t>(wanted, 1, config_.max_substeps);
-        const float sub_dt = dt / static_cast<float>(substeps);
+        float sub_dt = 0.0f;
+        const std::uint32_t substeps = fluid_plan_substeps(config_, dt, max_speed_, &sub_dt);
         for (std::uint32_t s = 0; s < substeps; ++s) substep(sub_dt);
 
         stats_.substeps = substeps;
@@ -101,10 +82,6 @@ public:
     }
 
 private:
-    struct Derived {
-        float mass = 1.0f, stiffness = 0.0f, h2 = 0.0f, inv_h = 0.0f;
-        float poly6 = 0.0f, spiky = 0.0f, visc = 0.0f;
-    };
     struct Partial { float max_speed = 0.0f; double density_sum = 0.0; };
 
     unsigned thread_count() const {
@@ -136,8 +113,7 @@ private:
                 p = FluidParticle{mid, mid, mid, 0, 0, 0, 0, 0};
             }
         }
-        std::size_t table = 1024;
-        while (table < n && table < (std::size_t{1} << 22)) table <<= 1;
+        const std::size_t table = fluid_table_size(n);
         mask_ = static_cast<std::uint32_t>(table - 1);
 
         keys_.resize(n);
@@ -282,7 +258,7 @@ private:
     }
 
     FluidSPHConfig config_{};
-    Derived d_{};
+    FluidDerived d_{};
     std::vector<FluidParticle> particles_;
     std::vector<FluidParticle> sorted_;
     std::vector<std::uint32_t> keys_, order_, cell_start_, cursor_;

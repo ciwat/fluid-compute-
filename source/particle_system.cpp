@@ -8,13 +8,12 @@ ParticleSystem::ParticleSystem(std::uint32_t count) : solver_(make_cpu_fluid_sol
 }
 
 void ParticleSystem::resize(std::uint32_t count) {
-    count = std::clamp<std::uint32_t>(count, 1, 1000000);
-    solver_->set_particles(std::vector<FluidParticle>(count));
+    count_ = std::clamp<std::uint32_t>(count, 1, 1000000);
     reset();
 }
 
 void ParticleSystem::reset() {
-    const std::size_t count = solver_->particles().size();
+    const std::size_t count = count_;
     const float spacing = solver_->config().particle_spacing;
     const auto side = static_cast<std::uint32_t>(
         std::ceil(std::cbrt(static_cast<double>(count))));
@@ -34,14 +33,56 @@ void ParticleSystem::reset() {
         positions_[i] = {p.px, p.py, p.pz};
     }
     solver_->set_particles(std::move(particles));
+    if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0')
+        fall_back_to_cpu(solver_->last_error());  // the CPU backend is active afterwards, so this cannot recurse
 }
 
 void ParticleSystem::step(float dt) {
     solver_->step(dt);
-    const auto& particles = solver_->particles();
-    positions_.resize(particles.size());
-    for (std::size_t i = 0; i < particles.size(); ++i)
-        positions_[i] = {particles[i].px, particles[i].py, particles[i].pz};
+    solver_->download_positions(positions_);
+    if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0')
+        fall_back_to_cpu(solver_->last_error());
+}
+
+void ParticleSystem::fall_back_to_cpu(const std::string& reason) {
+    // After a device failure the GPU state cannot be trusted or read, so the
+    // simulation restarts from the initial lattice on the CPU.
+    const FluidSPHConfig config = solver_->config();
+    solver_ = make_cpu_fluid_solver(config);
+    backend_ = FluidBackend::Cpu;
+    pending_error_ = "GPU backend failed (" + reason + "); fell back to CPU and reset the particles";
+    reset();
+}
+
+bool ParticleSystem::set_backend(FluidBackend backend, std::string* error) {
+    if (backend == backend_) return true;
+    const FluidSPHConfig config = solver_->config();
+    std::unique_ptr<IFluidSolver> next;
+    std::string why;
+    if (backend == FluidBackend::GpuD3D11) {
+        next = make_d3d11_fluid_solver(config, gpu_options_, &why);
+    } else {
+        next = make_cpu_fluid_solver(config);
+    }
+    if (!next) {
+        if (error) *error = why;
+        return false;
+    }
+    next->set_particles(solver_->particles());  // full readback from the old backend
+    if (next->last_error()[0] != '\0') {
+        if (error) *error = next->last_error();
+        return false;
+    }
+    solver_ = std::move(next);
+    backend_ = backend;
+    solver_->download_positions(positions_);
+    return true;
+}
+
+std::string ParticleSystem::take_error() {
+    std::string out;
+    out.swap(pending_error_);
+    return out;
 }
 
 void ParticleSystem::set_gravity(float x, float y, float z) {
@@ -76,7 +117,7 @@ bool ParticleSystem::set_param(const std::string& name, float value) {
 }
 
 std::uint32_t ParticleSystem::count() const noexcept {
-    return static_cast<std::uint32_t>(solver_->particles().size());
+    return static_cast<std::uint32_t>(count_);
 }
 
 const std::vector<FluidVec3>& ParticleSystem::positions() const noexcept { return positions_; }

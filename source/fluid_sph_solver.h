@@ -10,6 +10,8 @@ struct FluidParticle {
     float pressure;
 };
 
+struct FluidVec3 { float x, y, z; };
+
 struct FluidSPHConfig {
     float support_radius = 0.25f;     // kernel support h
     float rest_density = 1000.0f;
@@ -35,6 +37,18 @@ struct FluidStepStats {
     float step_ms = 0.0f;             // wall time of the whole step()
 };
 
+// Opaque view of the authoritative particle state, so a consumer never has to
+// reconstruct it from a CPU array. Layout of one particle is FluidParticle
+// (32 bytes). Only valid until the next step()/set_particles()/backend switch.
+enum class FluidStateKind { None, CpuArray, D3D11Buffer };
+struct FluidStateView {
+    FluidStateKind kind = FluidStateKind::None;
+    std::uint32_t count = 0;
+    std::uint32_t stride_bytes = 0;
+    const void* data = nullptr;  // CpuArray: const FluidParticle*   D3D11Buffer: ID3D11Buffer*
+    void* device = nullptr;      // D3D11Buffer: ID3D11Device* that owns the buffer
+};
+
 // Backend seam: ParticleSystem only talks to this interface, so a GPU
 // implementation can be dropped in behind make_*_fluid_solver() without
 // touching the Max wrapper.
@@ -47,6 +61,15 @@ public:
     virtual const std::vector<FluidParticle>& particles() const noexcept = 0;
     virtual void step(float dt) = 0;
     virtual const FluidStepStats& stats() const noexcept = 0;
+
+    // Copies current positions in user order. This is the cheap per-frame path:
+    // a GPU backend reads back just xyz, not whole particles.
+    virtual void download_positions(std::vector<FluidVec3>& out) = 0;
+    virtual const char* backend_name() const noexcept = 0;
+    virtual FluidStateView state() const noexcept = 0;
+    // Non-empty once the backend has failed irrecoverably (for example a GPU
+    // device loss). The caller should switch backends.
+    virtual const char* last_error() const noexcept { return ""; }
 };
 
 std::unique_ptr<IFluidSolver> make_cpu_fluid_solver(const FluidSPHConfig& config = {});

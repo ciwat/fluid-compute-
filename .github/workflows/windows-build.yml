@@ -14,16 +14,47 @@ env:
 
 jobs:
   solver-tests:
-    # Pure C++ solver tests; no Max SDK or Windows needed.
+    # Portable C++ tests: CPU solver, plus the HLSL kernels run on the CPU
+    # through a shim and compared against the CPU solver. No Max SDK or GPU.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Generated HLSL header is up to date
+        run: python3 tools/embed_hlsl.py --check
+
+      - name: Compile HLSL kernels with Microsoft's compiler (dxc)
+        run: |
+          curl -sSL -o dxc.tgz https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz
+          mkdir dxc && tar xzf dxc.tgz -C dxc
+          export LD_LIBRARY_PATH=$PWD/dxc/lib
+          for entry in CSClear CSBuild CSDensity CSForce CSPack; do
+            echo "== $entry"
+            dxc/bin/dxc -T cs_6_0 -E $entry source/fluid_kernels.hlsl -Fo /dev/null
+          done
+
       - name: Configure
         run: cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build-tests
       - name: Run tests
         run: ctest --test-dir build-tests --output-on-failure
+
+  gpu-tests:
+    # Real D3D11 backend vs CPU solver. GitHub's Windows runners have no GPU,
+    # so this uses WARP (Microsoft's software D3D11 device). It checks the
+    # host code, shader compilation (fxc, cs_5_0) and numerics, not GPU speed.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S tests -B build-tests -G "Visual Studio 17 2022" -A x64
+      - name: Build
+        run: cmake --build build-tests --config Release
+      - name: Run tests (a missing D3D11 device is a failure here)
+        env:
+          REQUIRE_GPU: "1"
+        run: ctest --test-dir build-tests -C Release --output-on-failure
 
   build:
     needs: solver-tests
