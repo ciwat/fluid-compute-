@@ -4,18 +4,43 @@
 #include "particle_system.h"
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
-#include <new>
-#include <string>
 #include <cstdio>
+#include <cstring>
+#include <new>
+#include <set>
+#include <string>
+#include <vector>
+
+// One float32 matrix owned by this object and registered under a unique name,
+// so the patch never has to create or name it.
+struct OwnedMatrix {
+    void* matrix = nullptr;
+    t_symbol* name = nullptr;
+    long planes = 0;
+    long cells = 0;
+};
+
+// Instance output: one position, rotate and scale matrix per shape group.
+struct InstanceOutputs {
+    std::vector<InstanceGroup> groups;
+    std::vector<OwnedMatrix> pos, rot, scl;  // indexed by shape
+    std::set<std::string> warned;            // console messages already shown
+};
 
 typedef struct _fluid_compute {
     t_object ob;
     ParticleSystem* system;
-    void* matrix_out;
+    InstanceOutputs* inst;
+    void* matrix_out;      // all particle positions, written into the user's named matrix
+    void* inst_pos_out;    // instance positions   -> jit.gl.multiple @glparams position rotate scale
+    void* inst_rot_out;    // instance rotations (angle in degrees + axis)
+    void* inst_scl_out;    // instance scales
     void* status_out;
     t_symbol* matrix_name;
+    long instances_on;
     float dt;
 } t_fluid_compute;
 
@@ -27,19 +52,112 @@ static void fluid_compute_status(t_fluid_compute* x, const char* selector,
         outlet_anything(x->status_out, gensym(selector), argc, argv);
 }
 
-static bool fluid_compute_write_matrix(t_fluid_compute* x) {
-    if (!x || !x->system || !x->matrix_name || x->matrix_name == _jit_sym_nothing) {
-        object_error((t_object*)x, "fluid.compute: set a named output matrix first");
-        return false;
+// Shows each distinct message once, so a missing matrix does not flood the console every frame.
+static void fluid_compute_error_once(t_fluid_compute* x, const char* fmt, ...) {
+    char buf[512];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, args);
+    va_end(args);
+    if (x->inst && !x->inst->warned.insert(buf).second) return;
+    object_error((t_object*)x, "%s", buf);
+}
+
+// Creates the matrix on first use and resizes it when the cell count or plane
+// count changes; then copies `values` (planes floats per cell) into it.
+static bool fluid_compute_fill_owned(t_fluid_compute* x, OwnedMatrix& m, long planes,
+                                     const std::vector<float>& values) {
+    const long cells = static_cast<long>(values.size() / static_cast<std::size_t>(planes));
+    t_jit_matrix_info info;
+    if (!m.matrix || m.planes != planes || m.cells != cells) {
+        jit_matrix_info_default(&info);
+        info.type = _jit_sym_float32;
+        info.planecount = planes;
+        info.dimcount = 1;
+        info.dim[0] = cells;
+        if (!m.matrix) {
+            void* created = jit_object_new(_jit_sym_jit_matrix, &info);
+            if (!created) {
+                fluid_compute_error_once(x, "fluid.compute: could not create an instance matrix");
+                return false;
+            }
+            m.name = jit_symbol_unique();
+            m.matrix = jit_object_register(created, m.name);
+        } else {
+            jit_object_method(m.matrix, _jit_sym_setinfo, &info);
+        }
+        m.planes = planes;
+        m.cells = cells;
     }
+    const long saved_lock = (long)(t_ptr_int)jit_object_method(m.matrix, _jit_sym_lock, 1);
+    char* data = nullptr;
+    jit_object_method(m.matrix, _jit_sym_getinfo, &info);  // strides depend on the current size
+    jit_object_method(m.matrix, _jit_sym_getdata, &data);
+    const bool ok = data && info.dim[0] >= cells && info.planecount == planes;
+    if (ok) {
+        for (long i = 0; i < cells; ++i)
+            std::memcpy(data + static_cast<std::ptrdiff_t>(i) * info.dimstride[0],
+                        values.data() + static_cast<std::size_t>(i) * planes, sizeof(float) * planes);
+    } else {
+        fluid_compute_error_once(x, "fluid.compute: instance matrix has unexpected layout");
+    }
+    jit_object_method(m.matrix, _jit_sym_lock, saved_lock);
+    return ok;
+}
+
+static void fluid_compute_free_owned(std::vector<OwnedMatrix>& v, std::size_t keep) {
+    for (std::size_t i = keep; i < v.size(); ++i)
+        if (v[i].matrix) jit_object_free(v[i].matrix);
+    if (keep < v.size()) v.resize(keep);
+}
+
+// One shape: each instance outlet sends "jit_matrix NAME".
+// N shapes:  each sends "K jit_matrix NAME" for K = 0..N-1, so [route 0 1 2 ...]
+//            can feed one jit.gl.multiple per shape.
+static void fluid_compute_emit_instances(t_fluid_compute* x) {
+    if (!x->instances_on || !x->inst) return;
+    InstanceOutputs& io = *x->inst;
+    x->system->build_instances(io.groups);
+    const std::size_t shapes = io.groups.size();
+    for (auto* v : {&io.pos, &io.rot, &io.scl}) {
+        fluid_compute_free_owned(*v, shapes);  // drop matrices of removed shapes
+        v->resize(shapes);
+    }
+    const bool indexed = shapes > 1;
+    struct Kind { std::vector<OwnedMatrix>* slots; long planes; void* outlet; };
+    const Kind kinds[3] = {{&io.scl, 3, x->inst_scl_out}, {&io.rot, 4, x->inst_rot_out}, {&io.pos, 3, x->inst_pos_out}};
+    for (std::size_t k = 0; k < shapes; ++k) {
+        const InstanceGroup& g = io.groups[k];
+        const std::vector<float>* data[3] = {&g.scale, &g.rotate, &g.position};
+        for (int a = 0; a < 3; ++a) {  // right to left: scale, rotate, position
+            OwnedMatrix& m = (*kinds[a].slots)[k];
+            if (!fluid_compute_fill_owned(x, m, kinds[a].planes, *data[a])) continue;
+            if (indexed) {
+                t_atom atoms[3];
+                atom_setlong(atoms, static_cast<t_atom_long>(k));
+                atom_setsym(atoms + 1, gensym("jit_matrix"));
+                atom_setsym(atoms + 2, m.name);
+                outlet_list(kinds[a].outlet, nullptr, 3, atoms);
+            } else {
+                t_atom atom;
+                atom_setsym(&atom, m.name);
+                outlet_anything(kinds[a].outlet, gensym("jit_matrix"), 1, &atom);
+            }
+        }
+    }
+}
+
+static bool fluid_compute_write_matrix(t_fluid_compute* x) {
+    if (!x || !x->system || !x->matrix_name || x->matrix_name == _jit_sym_nothing) return false;
 
     void* matrix = jit_object_findregistered(x->matrix_name);
     if (!matrix || !jit_object_method(matrix, _jit_sym_class_jit_matrix)) {
-        object_error((t_object*)x, "fluid.compute: named Jitter matrix not found");
+        fluid_compute_error_once(x, "fluid.compute: no jit.matrix named \"%s\" (send \"matrix none\" to turn this output off)",
+                                 x->matrix_name->s_name);
         return false;
     }
 
-    const long saved_lock = (long)jit_object_method(matrix, _jit_sym_lock, 1);
+    const long saved_lock = (long)(t_ptr_int)jit_object_method(matrix, _jit_sym_lock, 1);
     t_jit_matrix_info info;
     char* data = nullptr;
     jit_object_method(matrix, _jit_sym_getinfo, &info);
@@ -53,8 +171,9 @@ static bool fluid_compute_write_matrix(t_fluid_compute* x) {
     const long long capacity = static_cast<long long>(dim0) * (two_d ? dim1 : 1);
     if (!data || info.type != _jit_sym_float32 || info.planecount != 3 ||
         info.dimcount < 1 || dim0 < 1 || capacity < static_cast<long long>(particle_count)) {
-        object_error((t_object*)x,
-            "fluid.compute: output matrix must be 3-plane float32 with dim[0]*dim[1] >= particle count");
+        fluid_compute_error_once(x,
+            "fluid.compute: matrix \"%s\" must be 3-plane float32 with dim[0]*dim[1] >= particle count",
+            x->matrix_name->s_name);
         jit_object_method(matrix, _jit_sym_lock, saved_lock);
         return false;
     }
@@ -79,6 +198,8 @@ static bool fluid_compute_write_matrix(t_fluid_compute* x) {
 }
 
 static void fluid_compute_emit(t_fluid_compute* x) {
+    if (!x || !x->system) return;
+    fluid_compute_emit_instances(x);  // right to left: instance outlets before the leftmost matrix outlet
     if (fluid_compute_write_matrix(x)) {
         t_atom count_atom;
         atom_setlong(&count_atom, static_cast<t_atom_long>(x->system->count()));
@@ -126,8 +247,10 @@ static void fluid_compute_init(t_fluid_compute* x, t_atom_long count) {
 
 static void fluid_compute_matrix(t_fluid_compute* x, t_symbol* name) {
     if (!x || !name) return;
-    x->matrix_name = name;
-    if (jit_object_findregistered(name)) fluid_compute_emit(x);  // quiet if not created yet
+    x->matrix_name = (name == gensym("none")) ? _jit_sym_nothing : name;
+    if (x->inst) x->inst->warned.clear();
+    if (x->matrix_name != _jit_sym_nothing && jit_object_findregistered(name))
+        fluid_compute_write_matrix(x);  // quiet if the matrix does not exist yet
 }
 static void fluid_compute_dt(t_fluid_compute* x, double value) {
     if (x) x->dt = static_cast<float>(std::clamp(value, 0.0, 0.02));
@@ -167,7 +290,45 @@ static void fluid_compute_backend(t_fluid_compute* x, t_symbol* name) {
     t_atom a;
     atom_setsym(&a, gensym(x->system->backend_name()));
     fluid_compute_status(x, "backend", 1, &a);
-    if (jit_object_findregistered(x->matrix_name)) fluid_compute_emit(x);
+    fluid_compute_emit(x);
+}
+
+static void fluid_compute_instances(t_fluid_compute* x, t_atom_long on) {
+    if (x) x->instances_on = on ? 1 : 0;
+}
+
+static void fluid_compute_objects(t_fluid_compute* x, t_atom_long count) {
+    if (!x || !x->system) return;
+    x->system->set_object_count(static_cast<std::uint32_t>(std::clamp<t_atom_long>(count, 0, 1000000)));
+    fluid_compute_report_errors(x);
+}
+
+static void fluid_compute_shapes(t_fluid_compute* x, t_atom_long count) {
+    if (!x || !x->system) return;
+    x->system->set_shape_count(static_cast<std::uint32_t>(std::clamp<t_atom_long>(count, 1, 64)));
+    fluid_compute_report_errors(x);
+}
+
+static void fluid_compute_assignshape(t_fluid_compute* x, t_atom_long particle, t_atom_long shape) {
+    if (!x || !x->system) return;
+    if (particle < 0 || shape < 0 ||
+        !x->system->assign_shape(static_cast<std::uint32_t>(particle), static_cast<std::uint32_t>(shape)))
+        object_error((t_object*)x, "fluid.compute: assignshape needs a particle below %u and a shape below %u",
+                     x->system->count(), x->system->shape_count());
+}
+
+static void fluid_compute_shape_scale(t_fluid_compute* x, t_atom_long shape, double sx, double sy, double sz) {
+    if (!x || !x->system) return;
+    if (shape < 0 || !x->system->set_shape_scale(static_cast<std::uint32_t>(shape), static_cast<float>(sx),
+                                                 static_cast<float>(sy), static_cast<float>(sz)))
+        object_error((t_object*)x, "fluid.compute: shape_scale needs a shape from 0 to 63");
+}
+
+static void fluid_compute_shape_offset(t_fluid_compute* x, t_atom_long shape, double ox, double oy, double oz) {
+    if (!x || !x->system) return;
+    if (shape < 0 || !x->system->set_shape_offset(static_cast<std::uint32_t>(shape), static_cast<float>(ox),
+                                                  static_cast<float>(oy), static_cast<float>(oz)))
+        object_error((t_object*)x, "fluid.compute: shape_offset needs a shape from 0 to 63");
 }
 
 static void fluid_compute_info(t_fluid_compute* x) {
@@ -178,30 +339,48 @@ static void fluid_compute_info(t_fluid_compute* x) {
     fluid_compute_status(x, "backend", 1, &a);
     atom_setlong(&a, static_cast<t_atom_long>(x->system->count()));
     fluid_compute_status(x, "particle_count", 1, &a);
+    atom_setlong(&a, static_cast<t_atom_long>(x->system->object_count()));
+    fluid_compute_status(x, "objects", 1, &a);
+    atom_setlong(&a, static_cast<t_atom_long>(x->system->shape_count()));
+    fluid_compute_status(x, "shapes", 1, &a);
     atom_setlong(&a, static_cast<t_atom_long>(st.substeps));
     fluid_compute_status(x, "substeps", 1, &a);
     fluid_compute_status_float(x, "max_speed", st.max_speed);
     fluid_compute_status_float(x, "density_ratio", st.mean_density_ratio);
     fluid_compute_status_float(x, "step_ms", st.step_ms);
 }
-static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long, char* s) {
-    if (m == ASSIST_INLET)
-        snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, emit, info");
-    else
-        snprintf(s, 256, "jit_matrix output (left); status messages (right)");
+static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, char* s) {
+    if (m == ASSIST_INLET) {
+        snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, instances, "
+                         "objects, shapes, assignshape, shape_scale, shape_offset, emit, info");
+        return;
+    }
+    switch (a) {
+        case 0: snprintf(s, 256, "jit_matrix: all particle positions"); break;
+        case 1: snprintf(s, 256, "instance position (shape index first when shapes > 1)"); break;
+        case 2: snprintf(s, 256, "instance rotate: degrees + axis (shape index first when shapes > 1)"); break;
+        case 3: snprintf(s, 256, "instance scale (shape index first when shapes > 1)"); break;
+        default: snprintf(s, 256, "status messages"); break;
+    }
 }
 static void fluid_compute_free(t_fluid_compute* x) {
-    if (x && x->system) {
-        delete x->system;
-        x->system = nullptr;
+    if (!x) return;
+    if (x->inst) {
+        for (auto* v : {&x->inst->pos, &x->inst->rot, &x->inst->scl}) fluid_compute_free_owned(*v, 0);
+        delete x->inst;
+        x->inst = nullptr;
     }
+    delete x->system;
+    x->system = nullptr;
 }
 
 static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     auto* x = static_cast<t_fluid_compute*>(object_alloc(fluid_compute_class));
     if (!x) return nullptr;
     x->system = nullptr;
+    x->inst = nullptr;
     x->matrix_name = gensym("fluid_positions");
+    x->instances_on = 1;
     x->dt = 1.0f / 120.0f;
 
     long count = 10000;
@@ -210,13 +389,17 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     count = std::clamp<long>(count, 1, 1000000);
 
     x->system = new (std::nothrow) ParticleSystem(static_cast<std::uint32_t>(count));
-    if (!x->system) {
-        object_free(x);
+    x->inst = new (std::nothrow) InstanceOutputs();
+    if (!x->system || !x->inst) {
+        object_free(x);  // runs fluid_compute_free, which deletes whatever was allocated
         return nullptr;
     }
 
-    // Max creates outlets right-to-left: create status first so matrix is leftmost.
+    // Max creates outlets right to left: status is rightmost, the particle matrix leftmost.
     x->status_out = outlet_new((t_object*)x, nullptr);
+    x->inst_scl_out = outlet_new((t_object*)x, nullptr);
+    x->inst_rot_out = outlet_new((t_object*)x, nullptr);
+    x->inst_pos_out = outlet_new((t_object*)x, nullptr);
     x->matrix_out = outlet_new((t_object*)x, nullptr);
     return x;
 }
@@ -237,6 +420,12 @@ C74_EXPORT void ext_main(void*) {
     class_addmethod(c, (method)fluid_compute_bounds, "bounds", A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_param, "param", A_SYM, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_backend, "backend", A_SYM, 0);
+    class_addmethod(c, (method)fluid_compute_instances, "instances", A_LONG, 0);
+    class_addmethod(c, (method)fluid_compute_objects, "objects", A_LONG, 0);
+    class_addmethod(c, (method)fluid_compute_shapes, "shapes", A_LONG, 0);
+    class_addmethod(c, (method)fluid_compute_assignshape, "assignshape", A_LONG, A_LONG, 0);
+    class_addmethod(c, (method)fluid_compute_shape_scale, "shape_scale", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
+    class_addmethod(c, (method)fluid_compute_shape_offset, "shape_offset", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_emit, "emit", 0);
     class_addmethod(c, (method)fluid_compute_info, "info", 0);
     class_register(CLASS_BOX, c);
