@@ -98,6 +98,9 @@ public:
         float sub_dt = 0.0f;
         const uint substeps = fluid_plan_substeps(cfg_, dt, max_speed_, &sub_dt);
         bind(sub_dt);
+        const FluidEmitBatch batch = fluid_plan_emit(cfg_, dt, fluid_count_, emit_);
+        gEmitFirst = batch.first; gEmitCount = batch.count; gEmitSeq = batch.sequence; gEmitDt = batch.dt;
+        if (batch.count > 0) dispatch(CSEmit, batch.count);
         for (uint s = 0; s < substeps; ++s) {
             dispatch(CSClear, table_);
             dispatch(CSBuild, n_);
@@ -157,7 +160,13 @@ private:
         gCount = static_cast<uint>(n_);
         gTableSize = table_;
         gTableMask = table_ - 1;
-        gFlags = (cfg_.clamp_negative_pressure ? 1u : 0u) | (cfg_.wall_boundary ? 2u : 0u);
+        gFlags = (cfg_.clamp_negative_pressure ? 1u : 0u) | (cfg_.wall_boundary ? 2u : 0u) |
+                 (fluid_non_newtonian(cfg_) ? 4u : 0u);
+        gViscCap = fluid_viscosity_cap(cfg_, dt);
+        gFlowIndex = cfg_.flow_index; gShearRef = cfg_.shear_ref; gViscMin = cfg_.visc_min; gViscMax = cfg_.visc_max;
+        gStirX = cfg_.stir_x; gStirZ = cfg_.stir_z; gStirR = cfg_.stir_radius; gStirVx = cfg_.stir_vx; gStirVz = cfg_.stir_vz;
+        gEmitX = cfg_.emit_x; gEmitY = cfg_.emit_y; gEmitZ = cfg_.emit_z;
+        gEmitVx = cfg_.emit_vx; gEmitVy = cfg_.emit_vy; gEmitVz = cfg_.emit_vz; gEmitR = cfg_.emit_radius;
     }
 
     FluidSPHConfig cfg_{};
@@ -174,6 +183,7 @@ private:
     std::vector<float> body_data_local_, body_data_consts_, body_data_;
     float max_speed_ = 0.0f, mean_density_ratio_ = 0.0f;
     uint substeps_ = 0;
+    FluidEmitState emit_;
 };
 
 static std::vector<FluidParticle> lattice(unsigned side, float spacing, float y0) {
@@ -536,6 +546,29 @@ static void test_body_fluid_parity() {
     CHECK(std::isfinite(h.px + h.py + h.pz + l.px + l.py + l.pz), "a body went non-finite");
 }
 
+static void test_new_forces_emulated() {
+    std::printf("kernels: power law, pour and stirrer\n");
+    for (float flow : {0.4f, 2.2f}) {
+        FluidSPHConfig cfg; cfg.threads = 1; cfg.viscosity = 40.0f; cfg.flow_index = flow; cfg.max_substeps = 12;
+        cfg.stir_radius = 0.2f; cfg.stir_x = 0.3f;
+        cfg.emit_radius = 0.2f; cfg.emit_y = 1.8f; cfg.emit_vx = 2.0f;
+        const auto init = lattice(10, cfg.particle_spacing, 0.3f);
+        auto cpu = make_cpu_fluid_solver(cfg);
+        cpu->set_particles(init);
+        EmulatedGpu gpu(cfg);
+        gpu.upload(init);
+        for (int f = 0; f < 20; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+        double worst = 0.0;
+        for (std::size_t i = 0; i < init.size(); ++i) {
+            const auto& c = cpu->particles()[i];
+            const auto& g = gpu.particles()[i];
+            worst = std::max({worst, (double)std::abs(c.px - g.px), (double)std::abs(c.py - g.py), (double)std::abs(c.pz - g.pz)});
+        }
+        std::printf("  flow index %.1f: worst position difference %.2e\n", flow, worst);
+        if (!(worst < 5.0e-3)) { std::printf("  FAIL new forces diverged\n"); std::exit(1); }
+    }
+}
+
 int main() {
     test_body_free_parity();
     test_body_fluid_parity();
@@ -548,5 +581,6 @@ int main() {
     test_instance_record();
     test_nan_and_bounds();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall HLSL emulation tests passed\n", g_failures);
+    test_new_forces_emulated();
     return g_failures ? 1 : 0;
 }

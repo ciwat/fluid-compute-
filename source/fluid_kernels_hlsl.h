@@ -73,7 +73,12 @@ CBUFFER_BEGIN
     float gGravX; float gGravY; float gGravZ; float gDt;
     float gBoundsMin; float gBoundsMax; uint gCount; uint gTableMask;
     uint gFlags; uint gTableSize; float gSpinResponse; float gMaxSpin;
-    uint gFluidCount; uint gBodyCount; uint gSampleCount; uint gPad0;
+    uint gFluidCount; uint gBodyCount; uint gSampleCount; float gViscCap;
+    float gFlowIndex; float gShearRef; float gViscMin; float gViscMax;
+    float gStirX; float gStirZ; float gStirR; float gStirVx;
+    float gStirVz; float gEmitX; float gEmitY; float gEmitZ;
+    float gEmitVx; float gEmitVy; float gEmitVz; float gEmitR;
+    uint gEmitFirst; uint gEmitCount; uint gEmitSeq; float gEmitDt;
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -114,6 +119,40 @@ uint HashCell(int x, int y, int z) {
     return h & gTableMask;
 }
 
+// Pour stream: relaunch gEmitCount fluid particles at the nozzle. Repeats fluid_emit_particle().
+KERNEL(CSEmit) {
+    uint k = DTid.x;
+    if (k >= gEmitCount || gFluidCount == 0u) return;
+    uint i = (gEmitFirst + k) % gFluidCount;
+    float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
+    float inv = 1.0f / max(sqrt(vx * vx + vy * vy + vz * vz), 1.0e-6f);
+    float dx = vx * inv; float dy = vy * inv; float dz = vz * inv;
+    float ux = 0.0f; float uy = dz; float uz = -dy;
+    if (abs(dy) < 0.9f) { ux = -dz; uy = 0.0f; uz = dx; }
+    float ui = 1.0f / sqrt(ux * ux + uy * uy + uz * uz);
+)HLSL"
+    R"HLSL(    ux *= ui; uy *= ui; uz *= ui;
+    float wx = dy * uz - dz * uy; float wy = dz * ux - dx * uz; float wz = dx * uy - dy * ux;
+    float t = ((float)k + 0.5f) / (float)gEmitCount;
+    float radius = gEmitR * sqrt(t);
+    float angle = (float)((gEmitSeq + k) % 1024u) * 2.3999632f;
+    float c = cos(angle) * radius; float s = sin(angle) * radius;
+    float along = gEmitDt * t;
+    Particle p = gA[i];
+    p.px = clamp(gEmitX + ux * c + wx * s + vx * along, gBoundsMin, gBoundsMax);
+    p.py = clamp(gEmitY + uy * c + wy * s + vy * along, gBoundsMin, gBoundsMax);
+    p.pz = clamp(gEmitZ + uz * c + wz * s + vz * along, gBoundsMin, gBoundsMax);
+    p.vx = vx; p.vy = vy; p.vz = vz;
+    p.density = 0.0f; p.pressure = 0.0f;
+    gA[i] = p;
+}
+
+float PressureOf(float rho) {
+    float pr = gStiffness * (rho / gRest - 1.0f);
+    if ((gFlags & 1u) != 0u) pr = max(pr, 0.0f);
+    return pr;
+}
+
 KERNEL(CSClear) {
     uint i = DTid.x;
     if (i < gTableSize) gHead[i] = -1;
@@ -149,8 +188,7 @@ KERNEL(CSDensity) {
     uint nseen = 0u;
     float sum = 0.0f;
     for (int dz = -1; dz <= 1; ++dz) {
-)HLSL"
-    R"HLSL(        for (int dy = -1; dy <= 1; ++dy) {
+        for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx) {
                 uint key = HashCell(cx + dx, cy + dy, cz + dz);
                 bool dup = false;
@@ -192,10 +230,57 @@ KERNEL(CSDensity) {
         if (dhi2 < gH) rho_sum += gRest * WallDensityFraction(dhi2);
     }
     float rho = max(rho_sum, gRest * 1.0e-4f);
-    float pr = gStiffness * (rho / gRest - 1.0f);
-    if ((gFlags & 1u) != 0u) pr = max(pr, 0.0f);
     pi.density = rho;
-    pi.pressure = pr;
+    pi.pressure = PressureOf(rho);
+    if ((gFlags & 4u) != 0u) {
+        // Power-law fluid. The pressure slot of gB carries the apparent viscosity instead;
+        // CSForce recomputes pressure from density.
+        float g00 = 0.0f; float g01 = 0.0f; float g02 = 0.0f;
+        float g10 = 0.0f; float g11 = 0.0f; float g12 = 0.0f;
+        float g20 = 0.0f; float g21 = 0.0f; float g22 = 0.0f;
+        uint seen2[27];
+        uint nseen2 = 0u;
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    uint key = HashCell(cx + dx, cy + dy, cz + dz);
+                    bool dup = false;
+                    for (uint s = 0u; s < nseen2; ++s) {
+                        if (seen2[s] == key) dup = true;
+                    }
+                    if (!dup) {
+                        seen2[nseen2] = key;
+                        nseen2 = nseen2 + 1u;
+                        int j = gHead[key];
+                        uint guard = 0u;
+                        while (j >= 0 && guard < gCount) {
+                            guard = guard + 1u;
+                            Particle pj = gA[j];
+                            float rx = pi.px - pj.px;
+                            float ry = pi.py - pj.py;
+                            float rz = pi.pz - pj.pz;
+                            float r2 = rx * rx + ry * ry + rz * rz;
+                            if (r2 > 1.0e-12f && r2 < gH2) {
+                                float d = sqrt(r2);
+                                float grad = gSpiky * (gH - d) * (gH - d) / d * (gMass / gRest);
+                                float gx = grad * rx; float gy = grad * ry; float gz = grad * rz;
+                                float dvx = pj.vx - pi.vx; float dvy = pj.vy - pi.vy; float dvz = pj.vz - pi.vz;
+                                g00 += dvx * gx; g01 += dvx * gy; g02 += dvx * gz;
+                                g10 += dvy * gx; g11 += dvy * gy; g12 += dvy * gz;
+                                g20 += dvz * gx; g21 += dvz * gy; g22 += dvz * gz;
+                            }
+                            j = gNext[j];
+                        }
+                    }
+)HLSL"
+    R"HLSL(                }
+            }
+        }
+        float xy = g01 + g10; float xz = g02 + g20; float yz = g12 + g21;
+        float shear = sqrt(2.0f * (g00 * g00 + g11 * g11 + g22 * g22) + xy * xy + xz * xz + yz * yz);
+        float factor = clamp((float)pow(max(shear, 1.0e-3f) / gShearRef, gFlowIndex - 1.0f), gViscMin, gViscMax);
+        pi.pressure = min(gViscosity * factor, gViscCap);
+    }
     gB[i] = pi;
 }
 
@@ -203,6 +288,9 @@ KERNEL(CSForce) {
     uint i = DTid.x;
     if (i >= gCount) return;
     Particle pi = gB[i];
+    bool powerLaw = (gFlags & 4u) != 0u;
+    float mui = gViscosity;
+    if (powerLaw) { mui = pi.pressure; pi.pressure = PressureOf(pi.density); }
     int cx = CellCoord(pi.px);
     int cy = CellCoord(pi.py);
     int cz = CellCoord(pi.pz);
@@ -243,6 +331,8 @@ KERNEL(CSForce) {
                         guard = guard + 1u;
                         if ((uint)j != i) {
                             Particle pj = gB[j];
+                            float mu = gViscosity;
+                            if (powerLaw) { mu = 0.5f * (mui + pj.pressure); pj.pressure = PressureOf(pj.density); }
                             float rx = pi.px - pj.px;
                             float ry = pi.py - pj.py;
                             float rz = pi.pz - pj.pz;
@@ -264,7 +354,7 @@ KERNEL(CSForce) {
                                     curly += dvz * gx - dvx * gz;
                                     curlz += dvx * gy - dvy * gx;
                                 }
-                                float visc = gViscosity * gMass * gVisc * (gH - d) / (rhoj * rhoi);
+                                float visc = mu * gMass * gVisc * (gH - d) / (rhoj * rhoi);
                                 ax += visc * (pj.vx - pi.vx);
                                 ay += visc * (pj.vy - pi.vy);
                                 az += visc * (pj.vz - pi.vz);
@@ -282,8 +372,7 @@ KERNEL(CSForce) {
         float pf = gRest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (gRest * gRest));
         float dlo0 = pi.px - gBoundsMin; float dhi0 = gBoundsMax - pi.px;
         float dlo1 = pi.py - gBoundsMin; float dhi1 = gBoundsMax - pi.py;
-)HLSL"
-    R"HLSL(        float dlo2 = pi.pz - gBoundsMin; float dhi2 = gBoundsMax - pi.pz;
+        float dlo2 = pi.pz - gBoundsMin; float dhi2 = gBoundsMax - pi.pz;
         if (dlo0 < gH) ax += pf * WallForceFactor(dlo0);
         if (dhi0 < gH) ax -= pf * WallForceFactor(dhi0);
         if (dlo1 < gH) ay += pf * WallForceFactor(dlo1);
@@ -309,6 +398,19 @@ KERNEL(CSForce) {
         pi.vx *= s; pi.vy *= s; pi.vz *= s;
     }
     pi.px += pi.vx * gDt; pi.py += pi.vy * gDt; pi.pz += pi.vz * gDt;
+    if (gStirR > 0.0f) {
+        float sx = pi.px - gStirX; float sz = pi.pz - gStirZ;
+        float s2 = sx * sx + sz * sz;
+        if (s2 < gStirR * gStirR) {
+            float sd = sqrt(s2);
+)HLSL"
+    R"HLSL(            float nx = 1.0f; float nz = 0.0f;
+            if (sd > 1.0e-6f) { nx = sx / sd; nz = sz / sd; }
+            pi.px = gStirX + nx * gStirR; pi.pz = gStirZ + nz * gStirR;
+            float vn = (pi.vx - gStirVx) * nx + (pi.vz - gStirVz) * nz;
+            if (vn < 0.0f) { pi.vx -= vn * nx; pi.vz -= vn * nz; }
+        }
+    }
 
     if (pi.px < gBoundsMin) { pi.px = gBoundsMin; pi.vx = abs(pi.vx) * gRestitution; }
     else if (pi.px > gBoundsMax) { pi.px = gBoundsMax; pi.vx = -abs(pi.vx) * gRestitution; }
@@ -401,8 +503,7 @@ KERNEL(CSBodyIntegrate) {
     float u1 = r01 * wx + r11 * wy + r21 * wz;
     float u2 = r02 * wx + r12 * wy + r22 * wz;
     float j0 = gBodyData[cst + 0u] * u0 + gBodyData[cst + 1u] * u1 + gBodyData[cst + 2u] * u2;
-)HLSL"
-    R"HLSL(    float j1 = gBodyData[cst + 3u] * u0 + gBodyData[cst + 4u] * u1 + gBodyData[cst + 5u] * u2;
+    float j1 = gBodyData[cst + 3u] * u0 + gBodyData[cst + 4u] * u1 + gBodyData[cst + 5u] * u2;
     float j2 = gBodyData[cst + 6u] * u0 + gBodyData[cst + 7u] * u1 + gBodyData[cst + 8u] * u2;
     float iwx = r00 * j0 + r01 * j1 + r02 * j2;
     float iwy = r10 * j0 + r11 * j1 + r12 * j2;
@@ -416,7 +517,8 @@ KERNEL(CSBodyIntegrate) {
     j0 = gBodyData[cst + 9u] * u0 + gBodyData[cst + 10u] * u1 + gBodyData[cst + 11u] * u2;
     j1 = gBodyData[cst + 12u] * u0 + gBodyData[cst + 13u] * u1 + gBodyData[cst + 14u] * u2;
     j2 = gBodyData[cst + 15u] * u0 + gBodyData[cst + 16u] * u1 + gBodyData[cst + 17u] * u2;
-    wx += (r00 * j0 + r01 * j1 + r02 * j2) * gDt;
+)HLSL"
+    R"HLSL(    wx += (r00 * j0 + r01 * j1 + r02 * j2) * gDt;
     wy += (r10 * j0 + r11 * j1 + r12 * j2) * gDt;
     wz += (r20 * j0 + r21 * j1 + r22 * j2) * gDt;
     float wlen = sqrt(wx * wx + wy * wy + wz * wz);
@@ -506,8 +608,7 @@ KERNEL(CSPack) {
     Particle p = gA[i];
     gPos[3u * i + 0u] = p.px;
     gPos[3u * i + 1u] = p.py;
-)HLSL"
-    R"HLSL(    gPos[3u * i + 2u] = p.pz;
+    gPos[3u * i + 2u] = p.pz;
 
     RenderState rs = gR[i];
     Instance inst;

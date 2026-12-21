@@ -61,6 +61,21 @@ struct FluidSPHConfig {
     // resting on the floor read a low density, get no pressure, and the pool boils.
     bool wall_boundary = true;
     float spin_response = 8.0f;       // 1/s: how fast object particles adopt the flow's rotation; 0 = no spin
+
+    // Non-Newtonian (power law): apparent viscosity = viscosity * (shear_rate / shear_ref)^(flow_index - 1),
+    // with that factor held within [visc_min, visc_max]. flow_index 1 = Newtonian (the law is skipped),
+    // below 1 thins under shear (paint), above 1 thickens (cornstarch and water).
+    float flow_index = 1.0f;
+    float shear_ref = 5.0f;           // 1/s: the shear rate at which the apparent viscosity equals `viscosity`
+    float visc_min = 0.1f, visc_max = 10.0f;
+
+    // Stirring rod: a vertical cylinder of radius stir_radius (0 = off) that pushes fluid aside.
+    float stir_x = 0.0f, stir_z = 0.0f, stir_radius = 0.0f, stir_vx = 0.0f, stir_vz = 0.0f;
+
+    // Pour stream (emit_radius 0 = off). The particle count is fixed, so the stream takes fluid
+    // particles from the pool in index order and relaunches them at the nozzle.
+    float emit_x = 0.0f, emit_y = 0.0f, emit_z = 0.0f;
+    float emit_vx = 0.0f, emit_vy = 0.0f, emit_vz = 0.0f, emit_radius = 0.0f;
 };
 
 struct FluidStepStats {

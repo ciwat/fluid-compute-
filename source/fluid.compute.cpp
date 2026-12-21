@@ -460,6 +460,39 @@ static void fluid_compute_clearbodies(t_fluid_compute* x) {
     if (x && x->system) x->system->clear_bodies();
 }
 
+// stirrer X Z RADIUS   or  stirrer off
+static void fluid_compute_stirrer(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    if (argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == gensym("off")) {
+        x->system->set_stirrer(0.0f, 0.0f, 0.0f);
+        return;
+    }
+    if (argc != 3 || atom_gettype(argv) == A_SYM) {
+        object_error((t_object*)x, "fluid.compute: stirrer X Z RADIUS  or  stirrer off");
+        return;
+    }
+    x->system->set_stirrer(static_cast<float>(atom_getfloat(argv)), static_cast<float>(atom_getfloat(argv + 1)),
+                           static_cast<float>(atom_getfloat(argv + 2)));
+}
+
+// pour X Y Z VX VY VZ RADIUS   or  pour off
+static void fluid_compute_pour(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    float v[7] = {0, 0, 0, 0, 0, 0, 0};
+    if (!(argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == gensym("off"))) {
+        bool numbers = argc == 7;
+        for (long i = 0; numbers && i < 7; ++i) {
+            numbers = atom_gettype(argv + i) != A_SYM;
+            v[i] = static_cast<float>(atom_getfloat(argv + i));
+        }
+        if (!numbers) {
+            object_error((t_object*)x, "fluid.compute: pour X Y Z VX VY VZ RADIUS  or  pour off");
+            return;
+        }
+    }
+    x->system->set_pour({v[0], v[1], v[2]}, {v[3], v[4], v[5]}, v[6]);
+}
+
 static void fluid_compute_info(t_fluid_compute* x) {
     if (!x || !x->system) return;
     const FluidStepStats& st = x->system->stats();
@@ -593,6 +626,8 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_shape_offset, "shape_offset", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
     fluid_compute_add(c, (method)fluid_compute_emit, "emit", 0);
     fluid_compute_add(c, (method)fluid_compute_info, "info", 0);
+    fluid_compute_add(c, (method)fluid_compute_stirrer, "stirrer", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_pour, "pour", A_GIMME, 0);
     class_register(CLASS_BOX, c);
     fluid_compute_class = c;
 }

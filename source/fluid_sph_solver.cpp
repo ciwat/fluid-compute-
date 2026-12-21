@@ -156,6 +156,9 @@ public:
 
         float sub_dt = 0.0f;
         const std::uint32_t substeps = fluid_plan_substeps(config_, dt, max_speed_, &sub_dt);
+        const FluidEmitBatch batch = fluid_plan_emit(config_, dt, particles_.size() - body_particle_count(), emit_);
+        for (std::uint32_t k = 0; k < batch.count; ++k)
+            fluid_emit_particle(config_, batch, k, particles_[(batch.first + k) % (particles_.size() - body_particle_count())]);
         for (std::uint32_t s = 0; s < substeps; ++s) substep(sub_dt);
 
         stats_.substeps = substeps;
@@ -247,7 +250,9 @@ private:
 
         build_grid();
 
-        // Pass 1: density + pressure (reads positions only).
+        // Pass 1: density + pressure (and, for a power-law fluid, each particle's apparent viscosity).
+        mu_.assign(fluid_non_newtonian(config_) ? n : 0, 0.0f);
+        const float mu_cap = fluid_viscosity_cap(config_, dt);
         parallel_for(n, threads, [&](std::size_t b, std::size_t e, unsigned) {
             for (std::size_t k = b; k < e; ++k) {
                 const FluidParticle& pi = sorted_[k];
@@ -275,6 +280,26 @@ private:
                 if (config_.clamp_negative_pressure) pressure = std::max(pressure, 0.0f);
                 sorted_[k].density = rho;
                 sorted_[k].pressure = pressure;
+                if (!mu_.empty()) {
+                    // shear rate sqrt(2 D:D), D the symmetric part of grad v = sum (m / rho0) (v_j - v_i) grad W
+                    float g[9] = {};
+                    for_neighbors(pi, [&](std::uint32_t j) {
+                        const FluidParticle& pj = sorted_[j];
+                        const float r[3] = {pi.px - pj.px, pi.py - pj.py, pi.pz - pj.pz};
+                        const float r2 = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+                        if (r2 <= 1.0e-12f || r2 >= d_.h2) return;
+                        const float d = std::sqrt(r2);
+                        const float grad = d_.spiky * (h - d) * (h - d) / d * (mass / rest);
+                        const float dv[3] = {pj.vx - pi.vx, pj.vy - pi.vy, pj.vz - pi.vz};
+                        for (int a = 0; a < 3; ++a)
+                            for (int c = 0; c < 3; ++c) g[3 * a + c] += dv[a] * (grad * r[c]);
+                    });
+                    const float xy = g[1] + g[3], xz = g[2] + g[6], yz = g[5] + g[7];
+                    const float shear = std::sqrt(2.0f * (g[0] * g[0] + g[4] * g[4] + g[8] * g[8]) + xy * xy + xz * xz + yz * yz);
+                    const float factor = std::clamp(std::pow(std::max(shear, 1.0e-3f) / config_.shear_ref, config_.flow_index - 1.0f),
+                                                    config_.visc_min, config_.visc_max);
+                    mu_[k] = std::min(config_.viscosity * factor, mu_cap);
+                }
             }
         });
 
@@ -313,7 +338,9 @@ private:
                         curl_y += dvz * gx - dvx * gz;
                         curl_z += dvx * gy - dvy * gx;
                     }
-                    const float visc = config_.viscosity * mass * d_.visc * (h - d) / (rhoj * rhoi);
+                    // average of the pair's viscosities, so the force stays symmetric
+                    const float mu = mu_.empty() ? config_.viscosity : 0.5f * (mu_[k] + mu_[j]);
+                    const float visc = mu * mass * d_.visc * (h - d) / (rhoj * rhoi);
                     ax += visc * (pj.vx - pi.vx);
                     ay += visc * (pj.vy - pi.vy);
                     az += visc * (pj.vz - pi.vz);
@@ -362,6 +389,17 @@ private:
                     p.vx *= s; p.vy *= s; p.vz *= s;
                 }
                 p.px += p.vx * dt; p.py += p.vy * dt; p.pz += p.vz * dt;
+                if (config_.stir_radius > 0.0f) {  // push out of the rod and take on its speed along the normal
+                    const float dx = p.px - config_.stir_x, dz = p.pz - config_.stir_z;
+                    const float d2 = dx * dx + dz * dz, r = config_.stir_radius;
+                    if (d2 < r * r) {
+                        const float d = std::sqrt(d2);
+                        const float nx = d > 1.0e-6f ? dx / d : 1.0f, nz = d > 1.0e-6f ? dz / d : 0.0f;
+                        p.px = config_.stir_x + nx * r; p.pz = config_.stir_z + nz * r;
+                        const float vn = (p.vx - config_.stir_vx) * nx + (p.vz - config_.stir_vz) * nz;
+                        if (vn < 0.0f) { p.vx -= vn * nx; p.vz -= vn * nz; }
+                    }
+                }
                 float* pos[3] = {&p.px, &p.py, &p.pz};
                 float* vel[3] = {&p.vx, &p.vy, &p.vz};
                 for (int axis = 0; axis < 3; ++axis) {
@@ -500,6 +538,8 @@ private:
     std::vector<FluidParticle> particles_;
     std::vector<FluidParticle> sorted_;
     std::vector<std::uint32_t> keys_, order_, cell_start_, cursor_;
+    std::vector<float> mu_;  // apparent viscosity per sorted particle; empty when Newtonian
+    FluidEmitState emit_;
     std::vector<float> accel_, curl_;
     std::vector<FluidRenderState> render_;
     std::vector<Body> bodies_;

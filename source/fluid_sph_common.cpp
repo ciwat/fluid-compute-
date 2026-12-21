@@ -16,6 +16,12 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
     out.max_substeps = std::clamp<std::uint32_t>(c.max_substeps, 1, 32);
     out.threads = std::min<std::uint32_t>(c.threads, 16);
     out.spin_response = std::max(c.spin_response, 0.0f);
+    out.flow_index = std::clamp(c.flow_index, 0.1f, 4.0f);
+    out.shear_ref = std::max(c.shear_ref, 1.0e-2f);
+    out.visc_min = std::clamp(c.visc_min, 0.0f, 1000.0f);
+    out.visc_max = std::clamp(c.visc_max, out.visc_min, 1000.0f);
+    out.stir_radius = std::max(c.stir_radius, 0.0f);
+    out.emit_radius = std::clamp(c.emit_radius, 0.0f, 2.0f);
     if (!(c.bounds_min < c.bounds_max)) {
         out.bounds_min = previous.bounds_min;
         out.bounds_max = previous.bounds_max;
@@ -56,7 +62,13 @@ float fluid_wall_force_factor(float d, float h) {
 std::uint32_t fluid_plan_substeps(const FluidSPHConfig& config, float dt, float max_speed, float* sub_dt) {
     dt = std::min(dt, kFluidMaxStepDt);
     const float dt_cfl = config.cfl * config.support_radius / (config.sound_speed + max_speed);
-    const auto wanted = static_cast<std::uint32_t>(std::ceil(dt / dt_cfl));
+    auto wanted = static_cast<std::uint32_t>(std::ceil(dt / dt_cfl));
+    if (fluid_non_newtonian(config)) {  // thickened fluid needs shorter substeps to reach its peak viscosity
+        const float h = config.support_radius;
+        const float peak = config.viscosity * config.visc_max;
+        const float need = std::ceil(dt * 15.0f * peak / (0.5f * config.rest_density * h * h));
+        wanted = std::max(wanted, static_cast<std::uint32_t>(std::min(need, 32.0f)));
+    }
     const std::uint32_t substeps = std::clamp<std::uint32_t>(wanted, 1, config.max_substeps);
     *sub_dt = dt / static_cast<float>(substeps);
     return substeps;
@@ -174,4 +186,58 @@ void fluid_place_body_sample(const FluidBodyState& st, const FluidVec3& l, Fluid
     p.vx = st.vx + st.wy * rz - st.wz * ry;
     p.vy = st.vy + st.wz * rx - st.wx * rz;
     p.vz = st.vz + st.wx * ry - st.wy * rx;
+}
+
+float fluid_viscosity_cap(const FluidSPHConfig& config, float sub_dt) {
+    const float h = config.support_radius;
+    // The SPH viscosity term relaxes velocity at about 15 mu / (rho h^2) per second.
+    return 0.5f * config.rest_density * h * h / (15.0f * std::max(sub_dt, 1.0e-6f));
+}
+
+FluidEmitBatch fluid_plan_emit(const FluidSPHConfig& config, float frame_dt, std::size_t fluid_count, FluidEmitState& state) {
+    FluidEmitBatch batch;
+    const float speed = std::sqrt(config.emit_vx * config.emit_vx + config.emit_vy * config.emit_vy +
+                                  config.emit_vz * config.emit_vz);
+    if (!(config.emit_radius > 0.0f) || !(speed > 0.0f) || !(frame_dt > 0.0f) || fluid_count == 0) {
+        state.pending = 0.0f;
+        return batch;
+    }
+    const float dt = std::min(frame_dt, kFluidMaxStepDt);
+    const float spacing = config.particle_spacing;
+    // particles per second that fill the jet at the lattice spacing
+    state.pending += 3.14159265f * config.emit_radius * config.emit_radius * speed / (spacing * spacing * spacing) * dt;
+    const float whole = std::floor(std::min(state.pending, 2000.0f));
+    state.pending -= whole;
+    const auto n = static_cast<std::uint32_t>(fluid_count);
+    batch.count = std::min(static_cast<std::uint32_t>(whole), n);
+    batch.first = state.cursor % n;
+    batch.sequence = state.sequence;
+    batch.dt = dt;
+    state.cursor = (batch.first + batch.count) % n;
+    state.sequence = (state.sequence + batch.count) % 1024u;
+    return batch;
+}
+
+void fluid_emit_particle(const FluidSPHConfig& config, const FluidEmitBatch& batch, std::uint32_t k, FluidParticle& p) {
+    const float vx = config.emit_vx, vy = config.emit_vy, vz = config.emit_vz;
+    const float inv = 1.0f / std::max(std::sqrt(vx * vx + vy * vy + vz * vz), 1.0e-6f);
+    const float dx = vx * inv, dy = vy * inv, dz = vz * inv;
+    // u, w span the disc across the stream
+    float ux, uy, uz;
+    if (std::abs(dy) < 0.9f) { ux = -dz; uy = 0.0f; uz = dx; }   // dir x up
+    else                     { ux = 0.0f; uy = dz; uz = -dy; }   // dir x +x
+    const float ui = 1.0f / std::sqrt(ux * ux + uy * uy + uz * uz);
+    ux *= ui; uy *= ui; uz *= ui;
+    const float wx = dy * uz - dz * uy, wy = dz * ux - dx * uz, wz = dx * uy - dy * ux;
+    const float t = (static_cast<float>(k) + 0.5f) / static_cast<float>(batch.count);
+    const float radius = config.emit_radius * std::sqrt(t);
+    const float angle = static_cast<float>((batch.sequence + k) % 1024u) * 2.3999632f;  // golden angle
+    const float c = std::cos(angle) * radius, s = std::sin(angle) * radius;
+    const float along = batch.dt * t;  // spread over this frame's travel
+    const float lo = config.bounds_min, hi = config.bounds_max;
+    p.px = std::clamp(config.emit_x + ux * c + wx * s + vx * along, lo, hi);
+    p.py = std::clamp(config.emit_y + uy * c + wy * s + vy * along, lo, hi);
+    p.pz = std::clamp(config.emit_z + uz * c + wz * s + vz * along, lo, hi);
+    p.vx = vx; p.vy = vy; p.vz = vz;
+    p.density = 0.0f; p.pressure = 0.0f;
 }

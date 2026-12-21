@@ -68,3 +68,16 @@ bool fluid_build_body(const FluidBodyDesc& desc, float rest_density, std::size_t
 // World position and velocity of one body sample (density and pressure untouched).
 // The HLSL kernel CSBodySamples repeats this math.
 void fluid_place_body_sample(const FluidBodyState& st, const FluidVec3& local, FluidParticle& p);
+
+// ---- non-Newtonian viscosity (the HLSL repeats this math) ------------------
+inline bool fluid_non_newtonian(const FluidSPHConfig& c) { return c.flow_index != 1.0f && c.viscosity > 0.0f; }
+// Largest viscosity the explicit integrator stays well inside stability with, for this substep.
+float fluid_viscosity_cap(const FluidSPHConfig& config, float sub_dt);
+
+// ---- pour stream ------------------------------------------------------------
+// Which particles to relaunch this frame: `count` fluid indices starting at `first` (wrapping).
+struct FluidEmitState { float pending = 0.0f; std::uint32_t cursor = 0, sequence = 0; };
+struct FluidEmitBatch { std::uint32_t first = 0, count = 0, sequence = 0; float dt = 0.0f; };
+FluidEmitBatch fluid_plan_emit(const FluidSPHConfig& config, float frame_dt, std::size_t fluid_count, FluidEmitState& state);
+// Position and velocity of the k-th particle of a batch (CSEmit repeats this).
+void fluid_emit_particle(const FluidSPHConfig& config, const FluidEmitBatch& batch, std::uint32_t k, FluidParticle& p);

@@ -45,7 +45,7 @@ constexpr std::size_t kMaxParticles = 4000000;  // keeps every buffer under D3D1
 constexpr UINT kGroupSize = 64;                 // must match GROUP_SIZE in fluid_kernels.hlsl
 constexpr UINT kMaxGroups = 65535;
 
-// Must match the cbuffer in fluid_kernels.hlsl: seven rows of four 32-bit values.
+// Must match the cbuffer in fluid_kernels.hlsl: twelve rows of four 32-bit values.
 struct FluidGpuParams {
     float h2, inv_h, h, mass;
     float poly6, spiky, visc, stiffness;
@@ -55,9 +55,16 @@ struct FluidGpuParams {
     std::uint32_t count, table_mask;
     std::uint32_t flags, table_size;
     float spin_response, max_spin;
-    std::uint32_t fluid_count, body_count, sample_count, pad0;
+    std::uint32_t fluid_count, body_count, sample_count;
+    float visc_cap;
+    float flow_index, shear_ref, visc_min, visc_max;
+    float stir_x, stir_z, stir_r, stir_vx;
+    float stir_vz, emit_x, emit_y, emit_z;
+    float emit_vx, emit_vy, emit_vz, emit_r;
+    std::uint32_t emit_first, emit_count, emit_seq;
+    float emit_dt;
 };
-static_assert(sizeof(FluidGpuParams) == 112, "cbuffer layout mismatch");
+static_assert(sizeof(FluidGpuParams) == 192, "cbuffer layout mismatch");
 static_assert(sizeof(FluidBodyState) == 64, "body state must be 16 words (gStats layout in fluid_kernels.hlsl)");
 constexpr std::size_t kStatsWords = 4;     // gStats words before the first body state
 constexpr std::size_t kBodyWords = 16;
@@ -213,10 +220,22 @@ public:
         p.fluid_count = static_cast<std::uint32_t>(n_fluid_);
         p.body_count = static_cast<std::uint32_t>(body_states_.size());
         p.sample_count = static_cast<std::uint32_t>(n_ - n_fluid_);
+        if (fluid_non_newtonian(config_)) p.flags |= 4u;
+        p.visc_cap = fluid_viscosity_cap(config_, sub_dt);
+        p.flow_index = config_.flow_index; p.shear_ref = config_.shear_ref;
+        p.visc_min = config_.visc_min; p.visc_max = config_.visc_max;
+        p.stir_x = config_.stir_x; p.stir_z = config_.stir_z; p.stir_r = config_.stir_radius;
+        p.stir_vx = config_.stir_vx; p.stir_vz = config_.stir_vz;
+        const FluidEmitBatch batch = fluid_plan_emit(config_, dt, n_fluid_, emit_);
+        p.emit_x = config_.emit_x; p.emit_y = config_.emit_y; p.emit_z = config_.emit_z;
+        p.emit_vx = config_.emit_vx; p.emit_vy = config_.emit_vy; p.emit_vz = config_.emit_vz;
+        p.emit_r = config_.emit_radius;
+        p.emit_first = batch.first; p.emit_count = batch.count; p.emit_seq = batch.sequence; p.emit_dt = batch.dt;
         ctx_->UpdateSubresource(cb_.Get(), 0, nullptr, &p, 0, 0);
 
         bind_resources();
 
+        if (batch.count > 0) dispatch(cs_emit_, batch.count);
         for (std::uint32_t s = 0; s < substeps; ++s) {
             dispatch(cs_clear_, table_);
             dispatch(cs_build_, n_);
@@ -360,7 +379,7 @@ public:
         return compile_one("CSClear", cs_clear_) && compile_one("CSBuild", cs_build_) &&
                compile_one("CSDensity", cs_density_) && compile_one("CSForce", cs_force_) &&
                compile_one("CSBodyIntegrate", cs_body_integrate_) && compile_one("CSBodySamples", cs_body_samples_) &&
-               compile_one("CSPack", cs_pack_);
+               compile_one("CSPack", cs_pack_) && compile_one("CSEmit", cs_emit_);
     }
 
     bool create_constant_buffer() {
@@ -572,7 +591,8 @@ private:
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> ctx_;
-    ComPtr<ID3D11ComputeShader> cs_clear_, cs_build_, cs_density_, cs_force_, cs_body_integrate_, cs_body_samples_, cs_pack_;
+    ComPtr<ID3D11ComputeShader> cs_clear_, cs_build_, cs_density_, cs_force_, cs_body_integrate_, cs_body_samples_, cs_pack_, cs_emit_;
+    FluidEmitState emit_;
     ComPtr<ID3D11Buffer> cb_, stage_pos_, stage_stats_, stage_particles_, stage_render_, stage_inst_;
     GpuBuffer a_, b_, head_, next_, stats_buf_, pos_buf_, render_, inst_buf_;
     GpuReadBuffer body_data_;

@@ -218,7 +218,35 @@ void ParticleSystem::clear_bodies() {
     refresh_positions();
 }
 
+void ParticleSystem::set_stirrer(float x, float z, float radius) {
+    if (!std::isfinite(x + z + radius)) return;
+    const bool was_on = solver_->config().stir_radius > 0.0f;
+    stir_target_x_ = x; stir_target_z_ = z;
+    auto config = solver_->config();
+    if (!was_on || radius <= 0.0f) {  // appearing or vanishing: no velocity
+        config.stir_x = x; config.stir_z = z; config.stir_vx = config.stir_vz = 0.0f;
+    }
+    config.stir_radius = std::max(radius, 0.0f);
+    solver_->set_config(config);
+}
+
+void ParticleSystem::set_pour(const FluidVec3& at, const FluidVec3& velocity, float radius) {
+    if (!std::isfinite(at.x + at.y + at.z + velocity.x + velocity.y + velocity.z + radius)) return;
+    auto config = solver_->config();
+    config.emit_x = at.x; config.emit_y = at.y; config.emit_z = at.z;
+    config.emit_vx = velocity.x; config.emit_vy = velocity.y; config.emit_vz = velocity.z;
+    config.emit_radius = radius;
+    solver_->set_config(config);
+}
+
 void ParticleSystem::step(float dt) {
+    if (solver_->config().stir_radius > 0.0f && dt > 0.0f) {  // the rod moves to its latest target over this frame
+        auto config = solver_->config();
+        config.stir_vx = (stir_target_x_ - config.stir_x) / dt;
+        config.stir_vz = (stir_target_z_ - config.stir_z) / dt;
+        config.stir_x = stir_target_x_; config.stir_z = stir_target_z_;
+        solver_->set_config(config);
+    }
     solver_->step(dt);
     refresh_positions();
     if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0')
@@ -371,6 +399,10 @@ bool ParticleSystem::set_param(const std::string& name, float value) {
     else if (name == "threads")      config.threads          = static_cast<std::uint32_t>(std::max(value, 0.0f));
     else if (name == "spin_response") config.spin_response   = value;  // 0 turns object spin off
     else if (name == "wall_boundary") config.wall_boundary   = value != 0.0f;  // 0 = plain clamp at the box walls
+    else if (name == "flow_index")   config.flow_index       = value;  // 1 Newtonian, < 1 thins, > 1 thickens
+    else if (name == "shear_ref")    config.shear_ref        = value;
+    else if (name == "visc_min")     config.visc_min         = value;
+    else if (name == "visc_max")     config.visc_max         = value;
     else return false;
     solver_->set_config(config);
     return true;

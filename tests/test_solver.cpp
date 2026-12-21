@@ -984,6 +984,59 @@ static void test_small_container() {
     CHECK(std::abs(ymin - 1.0f) < 1e-5f, "default lattice should still start at y = 1 (%.3f)", ymin);
 }
 
+// kinetic energy left in a sheared block after a short run without gravity or walls nearby
+static double sheared_energy(float flow_index, double* momentum) {
+    FluidSPHConfig cfg;
+    cfg.threads = 1; cfg.gravity_y = 0.0f; cfg.viscosity = 40.0f; cfg.flow_index = flow_index;
+    cfg.visc_min = 0.1f; cfg.visc_max = 10.0f; cfg.max_substeps = 12;
+    std::vector<FluidParticle> p;
+    for (int k = 0; k < 10; ++k) for (int j = 0; j < 10; ++j) for (int i = 0; i < 10; ++i) {
+        const float x = (i - 4.5f) * 0.12f, y = (j - 4.5f) * 0.12f, z = (k - 4.5f) * 0.12f;
+        p.push_back({x, y, z, y > 0 ? 4.0f : -4.0f, 0, 0, 0, 0});
+    }
+    auto s = make_cpu_fluid_solver(cfg);
+    s->set_particles(p);
+    for (int f = 0; f < 6; ++f) s->step(1.0f / 120.0f);
+    double e = 0.0, m = 0.0;
+    for (const auto& q : s->particles()) { e += q.vx * q.vx + q.vy * q.vy + q.vz * q.vz; m += q.vx; }
+    if (momentum) *momentum = m / s->particles().size();
+    return e;
+}
+
+static void test_power_law() {
+    std::printf("power-law viscosity\n");
+    double mom = 0.0;
+    const double thin = sheared_energy(0.4f, nullptr), plain = sheared_energy(1.0f, nullptr), thick = sheared_energy(2.2f, &mom);
+    std::printf("  energy left in a shear layer: thinning %.0f, Newtonian %.0f, thickening %.0f\n", thin, plain, thick);
+    CHECK(thin > plain * 1.02 && thick < plain * 0.98, "thinning must keep more shear energy than Newtonian, thickening less");
+    CHECK(std::abs(mom) < 0.05 && std::isfinite(thick), "pair viscosity must conserve momentum (%.3f)", mom);
+}
+
+static void test_pour_and_stirrer() {
+    std::printf("pour stream and stirrer\n");
+    ParticleSystem ps(3000);
+    ps.set_bounds(-2.0f, 2.0f);
+    ps.set_param("viscosity", 100.0f);
+    ps.set_pour({-1.0f, 1.2f, 0.0f}, {2.0f, 0.0f, 0.0f}, 0.2f);
+    ps.step(1.0f / 60.0f);
+    ps.step(1.0f / 60.0f);
+    int near = 0;
+    for (const auto& q : ps.positions()) near += std::abs(q.x + 0.95f) < 0.15f && std::abs(q.y - 1.2f) < 0.3f && std::abs(q.z) < 0.3f;
+    CHECK(near >= 3 && ps.positions().size() == 3000, "particles must appear at the nozzle (%d)", near);
+    ps.set_pour({0, 0, 0}, {0, 0, 0}, 0.0f);
+    for (int f = 0; f < 30; ++f) ps.step(1.0f / 120.0f);
+    int inside = 0;
+    for (int f = 0; f < 40; ++f) {
+        const float a = f * 0.05f;
+        ps.set_stirrer(0.7f * std::cos(a), 0.7f * std::sin(a), 0.3f);
+        ps.step(1.0f / 120.0f);
+    }
+    const float sx = 0.7f * std::cos(39 * 0.05f), sz = 0.7f * std::sin(39 * 0.05f);
+    for (const auto& q : ps.positions()) inside += std::hypot(q.x - sx, q.z - sz) < 0.299f;
+    CHECK(inside == 0, "%d particles left inside the stirring rod", inside);
+    CHECK(ps.take_error().empty(), "unexpected error");
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -1009,6 +1062,8 @@ int main() {
     test_body_determinism();
     test_body_api();
     test_small_container();
+    test_power_law();
+    test_pour_and_stirrer();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

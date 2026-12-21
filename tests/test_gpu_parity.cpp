@@ -310,6 +310,30 @@ static void test_particle_system_bodies_switching() {
     CHECK(ps.body_count() == 2 && ps.positions().size() == 3000, "bodies must come back to the CPU");
 }
 
+// Power-law viscosity, the pour stream and the stirring rod on the real D3D11 backend.
+static void test_new_forces() {
+    std::printf("GPU power law, pour and stirrer vs CPU\n");
+    for (float flow : {0.4f, 2.2f}) {
+        FluidSPHConfig cfg; cfg.threads = 1; cfg.viscosity = 40.0f; cfg.flow_index = flow; cfg.max_substeps = 12;
+        cfg.stir_radius = 0.2f; cfg.stir_x = 0.3f;
+        cfg.emit_radius = 0.2f; cfg.emit_y = 1.8f; cfg.emit_vx = 2.0f;
+        const auto init = lattice(10, cfg.particle_spacing, 0.3f);
+        auto cpu = make_cpu_fluid_solver(cfg);
+        auto gpu = make_gpu(cfg);
+        cpu->set_particles(init);
+        gpu->set_particles(init);
+        std::vector<FluidVec3> pos;
+        for (int f = 0; f < 20; ++f) { cpu->step(1.0f / 120.0f); gpu->step(1.0f / 120.0f); gpu->download_positions(pos); }
+        double worst = 0.0;
+        for (std::size_t i = 0; i < init.size(); ++i) {
+            const auto& c = cpu->particles()[i];
+            worst = std::max({worst, (double)std::abs(c.px - pos[i].x), (double)std::abs(c.py - pos[i].y), (double)std::abs(c.pz - pos[i].z)});
+        }
+        std::printf("  flow index %.1f: worst position difference %.2e\n", flow, worst);
+        CHECK(worst < 5.0e-3 && gpu->last_error()[0] == '\0', "diverged by %.2e %s", worst, gpu->last_error());
+    }
+}
+
 int main(int argc, char** argv) {
     g_options.use_warp = true;
     for (int i = 1; i < argc; ++i)
@@ -324,6 +348,7 @@ int main(int argc, char** argv) {
     test_particle_system_switching();
     test_bodies();
     test_particle_system_bodies_switching();
+    test_new_forces();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall GPU tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

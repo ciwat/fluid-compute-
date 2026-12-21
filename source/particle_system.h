@@ -60,6 +60,12 @@ public:
     // (zero-scale) instance because Jitter matrices cannot have zero cells.
     void build_instances(std::vector<InstanceGroup>& groups);
 
+    // ---- tools ----
+    // Vertical stirring rod at (x, z); its speed comes from how far it moved since the last step.
+    void set_stirrer(float x, float z, float radius);
+    // Pour stream from `at` with `velocity`; radius 0 stops it.
+    void set_pour(const FluidVec3& at, const FluidVec3& velocity, float radius);
+
     // ---- surface field ----
     // Splats the current particles into an nx*ny*nz scalar field covering the
     // bounds cube (see fluid_density_grid.h): ~1 inside fluid, ~0.5 at the surface.
@@ -112,6 +118,7 @@ private:
     std::uint32_t shape_count_ = 1;
     float object_scale_ = 1.0f;
     float object_density_ = 1.0f;
+    float stir_target_x_ = 0.0f, stir_target_z_ = 0.0f;
     float grid_radius_ = 2.0f;
     std::uint32_t object_shapes_ = 0;  // objects deal round-robin into this many shape groups; 0 = all
     float grid_lo_ = 0.0f, grid_hi_ = 0.0f;
