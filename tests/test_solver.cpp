@@ -345,6 +345,99 @@ static void test_object_layout() {
     CHECK(total == 300, "all 300 particles should be objects, got %zu", total);
 }
 
+// 12. Per-shape scale and pivot offset, including the offset turning with the instance.
+static void test_shape_transforms() {
+    std::printf("shape scale and offset\n");
+    ParticleSystem ps(1);
+    ps.set_object_count(1);
+    ps.set_shape_count(2);
+    std::vector<InstanceGroup> g;
+    ps.build_instances(g);
+    const float px = g[0].position[0], py = g[0].position[1], pz = g[0].position[2];
+
+    CHECK(ps.set_shape_scale(0, 2.0f, 3.0f, 4.0f), "set_shape_scale rejected shape 0");
+    CHECK(!ps.set_shape_scale(64, 1, 1, 1) && !ps.set_shape_offset(64, 0, 0, 0), "out-of-range shape accepted");
+    ps.set_param("object_scale", 0.5f);
+    ps.build_instances(g);
+    CHECK(g[0].scale[0] == 1.0f && g[0].scale[1] == 1.5f && g[0].scale[2] == 2.0f,
+          "scale = particle * object_scale * shape_scale, got %.2f %.2f %.2f", g[0].scale[0], g[0].scale[1], g[0].scale[2]);
+
+    // Unrotated: offset (1,0,0) in mesh units -> +x by the x scale (1.0).
+    ps.set_shape_offset(0, 1.0f, 0.0f, 0.0f);
+    ps.build_instances(g);
+    CHECK(std::abs(g[0].position[0] - (px + 1.0f)) < 1e-6f && g[0].position[1] == py && g[0].position[2] == pz,
+          "unrotated offset: got (%.3f %.3f %.3f) from (%.3f %.3f %.3f)", g[0].position[0], g[0].position[1], g[0].position[2], px, py, pz);
+
+    // Rotated 90 degrees about +Y: local +x points to world -z.
+    ParticleSystem r(1);
+    r.set_object_count(1);
+    r.set_param("spin_response", 1.0e6f);
+    r.set_shape_offset(0, 1.0f, 0.0f, 0.0f);
+    r.set_param("object_scale", 1.0f);
+    // Drive a known rotation through the public path: one large-response step of pure Y spin.
+    FluidRenderState rs;
+    rs.flags = kFluidFlagActive | kFluidFlagObject;
+    fluid_update_spin(rs, 0.0f, 3.14159265f, 0.0f, 1.0e6f, 0.5f);  // pi rad/s for 0.5 s = 90 degrees
+    std::vector<InstanceGroup> rg;
+    r.build_instances(rg);
+    const float bx = rg[0].position[0], bz = rg[0].position[2];
+    // Feed the orientation in via a CPU solver round-trip.
+    auto s = make_cpu_fluid_solver();
+    std::vector<FluidParticle> one(1);
+    one[0] = {bx, rg[0].position[1], bz, 0, 0, 0, 0, 0};
+    s->set_particles(one);
+    s->set_render_state({rs});
+    std::vector<FluidInstance> inst;
+    s->download_instances(inst);
+    float aa[4];
+    fluid_quaternion_to_angle_axis(inst[0].qx, inst[0].qy, inst[0].qz, inst[0].qw, aa);
+    CHECK(std::abs(aa[0] - 90.0f) < 0.01f && std::abs(aa[2] - 1.0f) < 1e-4f, "setup: expected 90 about y, got %.3f", aa[0]);
+    // Same math as build_instances, checked against the expected world direction.
+    const float ux = inst[0].qx, uy = inst[0].qy, uz = inst[0].qz, w = inst[0].qw;
+    const float vx = 1.0f, vy = 0.0f, vz = 0.0f;
+    const float cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    const float dx = uy * cz - uz * cy, dy = uz * cx - ux * cz, dz = ux * cy - uy * cx;
+    const float ox = vx + 2.0f * (w * cx + dx), oy = vy + 2.0f * (w * cy + dy), oz = vz + 2.0f * (w * cz + dz);
+    CHECK(std::abs(ox) < 1e-4f && std::abs(oy) < 1e-4f && std::abs(oz + 1.0f) < 1e-4f,
+          "local +x after 90 deg about +y should be world -z, got (%.3f %.3f %.3f)", ox, oy, oz);
+}
+
+// 13. End to end: a spinning object's pivot offset follows its orientation.
+static void test_offset_follows_spin() {
+    std::printf("offset follows spin\n");
+    ParticleSystem ps(3375);  // 15^3 lattice
+    ps.set_object_count(3375);
+    ps.set_param("spin_response", 1000.0f);
+    ps.set_gravity(0.0f, 0.0f, 0.0f);
+    ps.set_param("viscosity", 0.0f);
+    ps.set_shape_offset(0, 1.0f, 0.0f, 0.0f);
+    std::vector<InstanceGroup> base, moved;
+    ps.build_instances(base);
+    // No spin yet: every offset is +x exactly.
+    const auto& pos0 = ps.positions();
+    bool all_plus_x = true;
+    for (std::size_t i = 0; i < pos0.size(); ++i)
+        all_plus_x &= std::abs(base[0].position[3 * i] - (pos0[i].x + 1.0f)) < 1e-6f;
+    CHECK(all_plus_x, "unrotated offsets should all be +x");
+
+    // After a step the offset must equal R * (1,0,0) for each instance's reported rotation.
+    ps.step(1.0f / 120.0f);
+    ps.build_instances(moved);
+    const auto& pos = ps.positions();
+    double worst = 0.0;
+    for (std::size_t i = 0; i < pos.size(); ++i) {
+        const float ang = moved[0].rotate[4 * i] * 0.017453292f;
+        const float ax = moved[0].rotate[4 * i + 1], ay = moved[0].rotate[4 * i + 2], az = moved[0].rotate[4 * i + 3];
+        // Rodrigues: v cos + (k x v) sin + k (k.v)(1 - cos), v = (1,0,0)
+        const float c = std::cos(ang), s = std::sin(ang);
+        const float ex = c + ax * ax * (1 - c), ey = az * s + ay * ax * (1 - c), ez = -ay * s + az * ax * (1 - c);
+        worst = std::max({worst, (double)std::abs(moved[0].position[3 * i] - (pos[i].x + ex)),
+                          (double)std::abs(moved[0].position[3 * i + 1] - (pos[i].y + ey)),
+                          (double)std::abs(moved[0].position[3 * i + 2] - (pos[i].z + ez))});
+    }
+    CHECK(worst < 1e-5, "offset disagrees with the reported angle/axis by %.2e", worst);
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -358,6 +451,8 @@ int main() {
     test_render_state_api();
     test_angle_axis();
     test_object_layout();
+    test_shape_transforms();
+    test_offset_follows_spin();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

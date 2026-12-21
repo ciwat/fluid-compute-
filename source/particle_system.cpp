@@ -5,6 +5,10 @@
 #include <vector>
 
 ParticleSystem::ParticleSystem(std::uint32_t count) : solver_(make_cpu_fluid_solver()) {
+    for (std::uint32_t k = 0; k < kMaxShapes; ++k) {
+        shape_scale_[k] = {1.0f, 1.0f, 1.0f};
+        shape_offset_[k] = {0.0f, 0.0f, 0.0f};
+    }
     resize(count);
 }
 
@@ -62,7 +66,7 @@ void ParticleSystem::set_object_count(std::uint32_t count) {
 }
 
 void ParticleSystem::set_shape_count(std::uint32_t shapes) {
-    shape_count_ = std::clamp<std::uint32_t>(shapes, 1, 64);
+    shape_count_ = std::clamp<std::uint32_t>(shapes, 1, kMaxShapes);
     auto state = solver_->render_state();
     apply_object_layout(state);
     solver_->set_render_state(std::move(state));
@@ -76,17 +80,46 @@ bool ParticleSystem::assign_shape(std::uint32_t particle, std::uint32_t shape) {
     return true;
 }
 
+bool ParticleSystem::set_shape_scale(std::uint32_t shape, float x, float y, float z) {
+    if (shape >= kMaxShapes || !std::isfinite(x + y + z)) return false;
+    shape_scale_[shape] = {std::max(x, 0.0f), std::max(y, 0.0f), std::max(z, 0.0f)};
+    return true;
+}
+
+bool ParticleSystem::set_shape_offset(std::uint32_t shape, float x, float y, float z) {
+    if (shape >= kMaxShapes || !std::isfinite(x + y + z)) return false;
+    shape_offset_[shape] = {x, y, z};
+    return true;
+}
+
 void ParticleSystem::build_instances(std::vector<InstanceGroup>& groups) {
     solver_->download_instances(instances_);
     groups.assign(shape_count_, InstanceGroup{});
     for (const FluidInstance& in : instances_) {
         if (!(in.flags & kFluidFlagObject)) continue;
-        InstanceGroup& g = groups[std::min<std::uint32_t>(in.shape, shape_count_ - 1)];
+        const std::uint32_t shape = std::min<std::uint32_t>(in.shape, shape_count_ - 1);
+        InstanceGroup& g = groups[shape];
         float aa[4];
         fluid_quaternion_to_angle_axis(in.qx, in.qy, in.qz, in.qw, aa);
-        g.position.insert(g.position.end(), {in.px, in.py, in.pz});
+        const FluidVec3 ss = shape_scale_[shape];
+        const float sx = in.sx * object_scale_ * ss.x, sy = in.sy * object_scale_ * ss.y, sz = in.sz * object_scale_ * ss.z;
+
+        // Jitter draws position * rotate * scale * mesh, so a pivot offset o in mesh
+        // units lands at p + R(S o). Rotate S o by the quaternion: v + 2w(u x v) + 2u x (u x v).
+        const FluidVec3 o = shape_offset_[shape];
+        float px = in.px, py = in.py, pz = in.pz;
+        if (o.x != 0.0f || o.y != 0.0f || o.z != 0.0f) {
+            const float vx = o.x * sx, vy = o.y * sy, vz = o.z * sz;
+            const float ux = in.qx, uy = in.qy, uz = in.qz, w = in.qw;
+            const float cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+            const float dx = uy * cz - uz * cy, dy = uz * cx - ux * cz, dz = ux * cy - uy * cx;
+            px += vx + 2.0f * (w * cx + dx);
+            py += vy + 2.0f * (w * cy + dy);
+            pz += vz + 2.0f * (w * cz + dz);
+        }
+        g.position.insert(g.position.end(), {px, py, pz});
         g.rotate.insert(g.rotate.end(), {aa[0], aa[1], aa[2], aa[3]});
-        g.scale.insert(g.scale.end(), {in.sx * object_scale_, in.sy * object_scale_, in.sz * object_scale_});
+        g.scale.insert(g.scale.end(), {sx, sy, sz});
     }
     for (InstanceGroup& g : groups) {
         if (g.count() == 0) {

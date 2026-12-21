@@ -83,13 +83,14 @@ void fluid_update_spin(FluidRenderState& rs, float tx, float ty, float tz, float
 }
 
 void fluid_quaternion_to_angle_axis(float qx, float qy, float qz, float qw, float out[4]) {
+    // atan2 form: acos(w) and sqrt(1 - w^2) lose most of their float precision
+    // for small rotations (w near 1), which is the common per-frame case.
     constexpr float kRadToDeg = 57.29577951308232f;
-    const float sign = qw < 0.0f ? -1.0f : 1.0f;
-    const float w = std::clamp(sign * qw, 0.0f, 1.0f);
-    const float s = std::sqrt(std::max(0.0f, 1.0f - w * w));
+    const float sign = qw < 0.0f ? -1.0f : 1.0f;  // take the shorter rotation
+    const float s = std::sqrt(qx * qx + qy * qy + qz * qz);
     out[0] = 0.0f; out[1] = 0.0f; out[2] = 0.0f; out[3] = 1.0f;
-    if (s > 1.0e-6f) {
-        out[0] = 2.0f * std::acos(w) * kRadToDeg;
+    if (s > 1.0e-12f) {
+        out[0] = 2.0f * std::atan2(s, sign * qw) * kRadToDeg;
         out[1] = sign * qx / s; out[2] = sign * qy / s; out[3] = sign * qz / s;
     }
 }

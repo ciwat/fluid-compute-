@@ -38,6 +38,11 @@ public:
     void set_object_count(std::uint32_t count);
     void set_shape_count(std::uint32_t shapes);
     bool assign_shape(std::uint32_t particle, std::uint32_t shape);  // false if out of range
+    // Per-shape mesh correction, applied when instances are built (not to physics):
+    // scale multiplies each instance's scale; offset is a pivot shift in the
+    // mesh's local frame, so it turns with the instance. Both false if out of range.
+    bool set_shape_scale(std::uint32_t shape, float x, float y, float z);
+    bool set_shape_offset(std::uint32_t shape, float x, float y, float z);
     std::uint32_t object_count() const noexcept { return object_count_; }
     std::uint32_t shape_count() const noexcept { return shape_count_; }
 
@@ -75,6 +80,9 @@ private:
     std::uint32_t object_count_ = 1000;
     std::uint32_t shape_count_ = 1;
     float object_scale_ = 1.0f;
+    static constexpr std::uint32_t kMaxShapes = 64;
+    FluidVec3 shape_scale_[kMaxShapes];
+    FluidVec3 shape_offset_[kMaxShapes];
     std::vector<FluidInstance> instances_;
 
     void apply_object_layout(std::vector<FluidRenderState>& state) const;
