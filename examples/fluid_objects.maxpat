@@ -860,7 +860,7 @@
       900,
       34
      ],
-     "text": "4. Rigid bodies: the fluid pushes them and they push back. Ratio = body density / fluid density (below 1 floats, above 1 sinks). Sizes are radius / half extents; bodies run on the cpu backend only. If a sphere looks too big or small, tune shape_scale 1 X Y Z.",
+     "text": "4. Rigid bodies: the fluid pushes them and they push back. Ratio = body density / fluid density (below 1 floats, above 1 sinks). Sizes are radius / half extents; bodies run on the gpu and cpu backends. If a sphere looks too big or small, tune shape_scale 1 X Y Z.",
      "numinlets": 1,
      "numoutlets": 0
     }

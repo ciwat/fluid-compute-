@@ -6,6 +6,8 @@
 #include "fluid_sph_common.h"
 #include "fluid_sph_solver.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <random>
@@ -51,6 +53,45 @@ public:
         stats_.assign(4, 0);
         pos_.assign(3 * n_, 0.0f);
         max_speed_ = 0.0f;
+        fluid_count_ = n_;
+        bodies_ = 0;
+        body_data_local_.clear();
+        body_data_consts_.clear();
+    }
+
+    // Mirrors D3D11FluidSolver::add_body: samples appended after the particles, body state
+    // in gStats from word 4, body-frame offsets and inertia in gBodyData.
+    bool add_body(const FluidBodyDesc& d) {
+        FluidBodyBuild built;
+        if (!fluid_build_body(d, cfg_.rest_density, n_, built)) return false;
+        const float index = static_cast<float>(bodies_);
+        for (const FluidVec3& l : built.local) {
+            FluidParticle p{};
+            fluid_place_body_sample(built.state, l, p);
+            Particle q; std::memcpy(&q, &p, sizeof q);
+            a_.push_back(q);
+            RenderState rs{}; FluidRenderState def{}; std::memcpy(&rs, &def, sizeof rs);
+            rs.flags = kFluidFlagActive | kFluidFlagBody;
+            r_.push_back(rs);
+            body_data_local_.insert(body_data_local_.end(), {l.x, l.y, l.z, index});
+        }
+        body_data_consts_.insert(body_data_consts_.end(), built.inertia, built.inertia + 9);
+        body_data_consts_.insert(body_data_consts_.end(), built.inv_inertia, built.inv_inertia + 9);
+        stats_.resize(4 + 16 * (bodies_ + 1));
+        std::memcpy(&stats_[4 + 16 * bodies_], &built.state, sizeof(FluidBodyState));
+        ++bodies_;
+        n_ = a_.size();
+        b_.resize(n_);
+        inst_.assign(n_, Instance{});
+        table_ = fluid_table_size(n_);
+        head_.assign(table_, -1);
+        next_.assign(n_, -1);
+        pos_.assign(3 * n_, 0.0f);
+        return true;
+    }
+
+    FluidBodyState body(std::size_t b) const {
+        FluidBodyState st; std::memcpy(&st, &stats_[4 + 16 * b], sizeof st); return st;
     }
 
     void step(float dt) {
@@ -62,6 +103,10 @@ public:
             dispatch(CSBuild, n_);
             dispatch(CSDensity, n_);
             dispatch(CSForce, n_);
+            if (bodies_ > 0) {
+                dispatch(CSBodyIntegrate, bodies_);
+                dispatch(CSBodySamples, n_ - fluid_count_);
+            }
         }
         dispatch(CSPack, n_);
         max_speed_ = asfloat(stats_[0]);
@@ -95,6 +140,12 @@ private:
         gPos = {pos_.data(), pos_.size()};
         gR = {r_.data(), r_.size()};
         gInst = {inst_.data(), inst_.size()};
+        body_data_ = body_data_local_;
+        body_data_.insert(body_data_.end(), body_data_consts_.begin(), body_data_consts_.end());
+        gBodyData = {body_data_.data(), body_data_.size()};
+        gFluidCount = static_cast<uint>(fluid_count_);
+        gBodyCount = static_cast<uint>(bodies_);
+        gSampleCount = static_cast<uint>(n_ - fluid_count_);
         gSpinResponse = cfg_.spin_response;
         gMaxSpin = kFluidMaxSpin;
         gH2 = d_.h2; gInvH = d_.inv_h; gH = cfg_.support_radius; gMass = d_.mass;
@@ -119,6 +170,8 @@ private:
     std::vector<float> pos_;
     std::vector<RenderState> r_;
     std::vector<Instance> inst_;
+    std::size_t fluid_count_ = 0, bodies_ = 0;
+    std::vector<float> body_data_local_, body_data_consts_, body_data_;
     float max_speed_ = 0.0f, mean_density_ratio_ = 0.0f;
     uint substeps_ = 0;
 };
@@ -384,7 +437,108 @@ static void test_wall_parity() {
     CHECK(worst < 1.0e-3, "wall boundary diverged by %.2e", worst);
 }
 
+// ---- rigid bodies ------------------------------------------------------------------
+
+static FluidBodyDesc body_box(float hx, float hy, float hz, float spacing, float x, float y, float z, float ratio) {
+    FluidBodyDesc d; d.spacing = spacing; d.density_ratio = ratio; d.position = {x, y, z};
+    const long nx = std::max(1L, std::lround(2 * hx / spacing)), ny = std::max(1L, std::lround(2 * hy / spacing)),
+               nz = std::max(1L, std::lround(2 * hz / spacing));
+    for (long k = 0; k < nz; ++k) for (long j = 0; j < ny; ++j) for (long i = 0; i < nx; ++i)
+        d.samples.push_back({(i - 0.5f * (nx - 1)) * spacing, (j - 0.5f * (ny - 1)) * spacing, (k - 0.5f * (nz - 1)) * spacing});
+    return d;
+}
+static FluidBodyDesc body_sphere(float r, float spacing, float x, float y, float z, float ratio) {
+    FluidBodyDesc d = body_box(r, r, r, spacing, x, y, z, ratio);
+    std::vector<FluidVec3> keep;
+    for (const auto& s : d.samples) if (s.x * s.x + s.y * s.y + s.z * s.z <= r * r * 1.0001f) keep.push_back(s);
+    d.samples = keep;
+    return d;
+}
+static double body_diff(const FluidBodyState& a, const FluidBodyState& b) {
+    const float* x = &a.px; const float* y = &b.px;
+    double worst = 0.0;
+    for (int k = 0; k < 13; ++k) worst = std::max(worst, (double)std::abs(x[k] - y[k]));  // p, v, q, w
+    return worst;
+}
+
+// Free flight and a torque-free tumble: no fluid touches the body, so the kernels' rigid-body
+// integrator alone is compared with the CPU one (ballistic path, gyroscopic precession).
+static void test_body_free_parity() {
+    std::printf("rigid body free flight and tumble parity (2 s)\n");
+    FluidSPHConfig cfg; cfg.threads = 1;
+    const std::vector<FluidParticle> far = {FluidParticle{-4.5f, -4.5f, -4.5f, 0, 0, 0, 0, 0}};
+    auto d = body_box(0.3f, 0.15f, 0.075f, 0.12f, 0.0f, 3.0f, 0.0f, 1.0f);
+    d.velocity = {1.0f, 0.5f, 0.0f};
+    d.omega = {0.3f, 4.0f, 0.2f};
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(far);
+    CHECK(cpu->add_body(d), "cpu add_body failed");
+    EmulatedGpu gpu(cfg);
+    gpu.upload(far);
+    CHECK(gpu.add_body(d), "kernel add_body failed");
+    double worst = 0.0, wmin = 1e9, wmax = -1e9;
+    for (int f = 0; f < 240; ++f) {
+        cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f);
+        worst = std::max(worst, body_diff(cpu->bodies()[0], gpu.body(0)));
+        wmin = std::min<double>(wmin, gpu.body(0).wx); wmax = std::max<double>(wmax, gpu.body(0).wx);
+    }
+    const FluidBodyState g = gpu.body(0);
+    // samples must sit on the body: compare sample 0 with the placement helper
+    FluidParticle want{};
+    FluidBodyBuild built; fluid_build_body(d, cfg.rest_density, 1, built);
+    fluid_place_body_sample(g, built.local[0], want);
+    const Particle& s0 = gpu.particles()[1];
+    const double place = std::max({std::abs(s0.px - want.px), std::abs(s0.py - want.py), std::abs(s0.vx - want.vx)});
+    std::printf("  worst body state difference %.2e; w_x range %.2f .. %.2f; sample placement error %.1e\n", worst, wmin, wmax, place);
+    CHECK(worst < 2.0e-3, "free body diverged by %.2e", worst);
+    CHECK(wmax - wmin > 0.3, "the tumble never precessed, so the rotation was not exercised");
+    CHECK(place < 1.0e-5, "samples were not placed on the body (%.2e)", place);
+}
+
+// A heavy and a light sphere dropped into a pool: the fluid forces, the force and torque
+// sums and the two-way coupling must match the CPU solver, and the two bodies must part.
+static void test_body_fluid_parity() {
+    std::printf("rigid bodies in a pool, parity with the CPU solver (24 frames) and sink/float (1.5 s)\n");
+    FluidSPHConfig cfg; cfg.threads = 1;
+    cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f; cfg.viscosity = 100.0f;
+    const auto init = lattice(12, cfg.particle_spacing, -0.89f);
+    const auto heavy = body_sphere(0.18f, cfg.particle_spacing, -0.35f, 0.62f, 0.0f, 3.0f);
+    const auto light = body_sphere(0.18f, cfg.particle_spacing, 0.35f, 0.62f, 0.1f, 0.3f);
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    CHECK(cpu->add_body(heavy) && cpu->add_body(light), "cpu add_body failed");
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init);
+    CHECK(gpu.add_body(heavy) && gpu.add_body(light), "kernel add_body failed");
+    // Splashes amplify rounding differences, so compare early, then check the physics alone.
+    for (int f = 0; f < 24; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+    double worst_body = std::max(body_diff(cpu->bodies()[0], gpu.body(0)), body_diff(cpu->bodies()[1], gpu.body(1)));
+    double worst_fluid = 0.0;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->particles()[i]; const auto& g = gpu.particles()[i];
+        worst_fluid = std::max({worst_fluid, (double)std::abs(c.px - g.px), (double)std::abs(c.py - g.py), (double)std::abs(c.pz - g.pz)});
+    }
+    // In free fall the bodies would move at -g t; the water must have slowed them by now.
+    const double free_vy = -9.81 * 0.2;
+    const double slowed = std::min(cpu->bodies()[0].vy, cpu->bodies()[1].vy) - free_vy;
+    std::printf("  after 0.2 s: worst body state difference %.2e, worst fluid position difference %.2e; "
+                "water slowed the bodies by at least %.2f m/s\n", worst_body, worst_fluid, slowed);
+    CHECK(slowed > 0.3, "the bodies have not touched the water yet (%.3f), parity would be vacuous", slowed);
+    CHECK(worst_body < 1.0e-3, "bodies diverged by %.2e", worst_body);
+    CHECK(worst_fluid < 1.0e-3, "fluid diverged by %.2e", worst_fluid);
+    for (int f = 0; f < 156; ++f) gpu.step(1.0f / 120.0f);
+    const FluidBodyState h = gpu.body(0), l = gpu.body(1);
+    double fluid_top = -1e9;
+    for (std::size_t i = 0; i < init.size(); ++i) fluid_top = std::max<double>(fluid_top, gpu.particles()[i].py);
+    std::printf("  kernels after 1.5 s: heavy y %.3f, light y %.3f\n", h.py, l.py);
+    CHECK(h.py < l.py - 0.2f, "the heavy body should sit well below the light one (%.3f vs %.3f)", h.py, l.py);
+    CHECK(h.py < -0.4f, "the heavy body should have sunk (%.3f)", h.py);
+    CHECK(std::isfinite(h.px + h.py + h.pz + l.px + l.py + l.pz), "a body went non-finite");
+}
+
 int main() {
+    test_body_free_parity();
+    test_body_fluid_parity();
     test_first_step_density();
     test_trajectory_parity();
     test_pack();

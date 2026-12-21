@@ -44,3 +44,7 @@ struct RWStructuredBuffer {
         return data[i];
     }
 };
+
+// Read-only buffers (t registers) behave the same on the CPU.
+template <class T>
+using StructuredBuffer = RWStructuredBuffer<T>;

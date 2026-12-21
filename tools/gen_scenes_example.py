@@ -32,19 +32,19 @@ for r, i in (("rpos", 0), ("rrot", 1), ("rscl", 2)):
 
 # --- scene panel -----------------------------------------------------------------------
 BASE = "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend %s"
-GPU, CPU = BASE % "gpu", BASE % "cpu"
+GPU = BASE % "gpu"
 scenes = [
  ("0. setup: gpu backend, 5 m tank, still", GPU + ", reset, info", []),
  ("1. still pool: should settle flat (density_ratio near 1)", GPU + ", reset", [(6000, "info")]),
  ("1b. same without the wall terms: sits lower, boils", GPU + ", param wall_boundary 0, reset", [(6000, "info")]),
  ("2. surge: tilt the tank 30 deg at 5 s, level it at 8 s", GPU + ", reset", [(5000, "tilt 30. 0."), (8000, "tilt 0. 0."), (12000, "info")]),
- ("3. heavy sphere into the pool (cpu backend, needs the pool settled first)", CPU + ", reset", [(8000, "body sphere 0.3 0. 1. 0. 3. 1"), (22000, "info")]),
- ("3b. light sphere (ratio 0.4): floats", CPU + ", reset", [(8000, "body sphere 0.3 0.8 1. 0. 0.4 1"), (22000, "info")]),
- ("3c. three bodies: heavy sphere, light sphere, box", CPU + ", reset", [(8000, "body sphere 0.3 -0.8 1. 0. 3. 1, body sphere 0.3 0. 1. 0. 0.4 1, body box 0.3 0.2 0.15 0.8 1. 0. 1. 1"), (22000, "info")]),
+ ("3. heavy sphere into the pool (needs the pool settled first)", GPU + ", reset", [(8000, "body sphere 0.3 0. 1. 0. 3. 1"), (22000, "info")]),
+ ("3b. light sphere (ratio 0.4): floats", GPU + ", reset", [(8000, "body sphere 0.3 0.8 1. 0. 0.4 1"), (22000, "info")]),
+ ("3c. three bodies: heavy sphere, light sphere, box", GPU + ", reset", [(8000, "body sphere 0.3 -0.8 1. 0. 3. 1, body sphere 0.3 0. 1. 0. 0.4 1, body box 0.3 0.2 0.15 0.8 1. 0. 1. 1"), (22000, "info")]),
  ("4. splashy: viscosity 0.05, does not settle", GPU + ", param viscosity 0.05, reset", []),
 ]
 Y0 = 885
-com("sc-h", "3. Scenes: click a button (or its message) to set everything up; follow-up messages fire on timers. A new click cancels pending ones. Bodies need the cpu backend: those scenes are slow (about 20 fps).", [20, Y0 - 30, 1100, 20])
+com("sc-h", "3. Scenes: click a button (or its message) to set everything up; follow-up messages fire on timers. A new click cancels pending ones. All scenes run on the GPU backend, bodies included; switch to backend cpu to compare.", [20, Y0 - 30, 1100, 20])
 msg("stopm", "stop", [1150, Y0 - 30, 40, 22])
 obj("stops", "s fcs_stop", [1150, Y0, 70, 22], 1, 0, [])
 obj("stopr", "r fcs_stop", [1230, Y0, 70, 22], 0, 1, [""])

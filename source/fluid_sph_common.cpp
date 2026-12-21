@@ -107,3 +107,71 @@ void fluid_quaternion_to_angle_axis(float qx, float qy, float qz, float qw, floa
         out[1] = sign * qx / s; out[2] = sign * qy / s; out[3] = sign * qz / s;
     }
 }
+
+bool fluid_build_body(const FluidBodyDesc& d, float rest_density, std::size_t first, FluidBodyBuild& out) {
+    const std::size_t n = d.samples.size();
+    if (n == 0 || n > kFluidMaxBodySamples) return false;
+    if (!(d.spacing > 0.0f) || !std::isfinite(d.spacing) || !std::isfinite(d.density_ratio)) return false;
+    const FluidVec3 pv[3] = {d.position, d.velocity, d.omega};
+    for (const auto& v : pv)
+        if (!std::isfinite(v.x + v.y + v.z)) return false;
+    double cx = 0, cy = 0, cz = 0;
+    for (const auto& s : d.samples) {
+        if (!std::isfinite(s.x + s.y + s.z)) return false;
+        cx += s.x; cy += s.y; cz += s.z;
+    }
+    cx /= n; cy /= n; cz /= n;
+    float qn = std::sqrt(d.qx * d.qx + d.qy * d.qy + d.qz * d.qz + d.qw * d.qw);
+    if (!std::isfinite(qn) || qn < 1.0e-6f) qn = 0.0f;
+
+    out.local.clear();
+    out.local.reserve(n);
+    for (const auto& s : d.samples)
+        out.local.push_back({static_cast<float>(s.x - cx), static_cast<float>(s.y - cy), static_cast<float>(s.z - cz)});
+    const float ratio = std::clamp(d.density_ratio, kFluidMinBodyRatio, kFluidMaxBodyRatio);
+    const double volume = static_cast<double>(n) * d.spacing * d.spacing * d.spacing;
+    const double mass = ratio * rest_density * volume;
+    const double ms = mass / static_cast<double>(n);  // mass per sample for the inertia sum
+    double I[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (const auto& r : out.local) {
+        const double r2 = double(r.x) * r.x + double(r.y) * r.y + double(r.z) * r.z;
+        const double v[3] = {r.x, r.y, r.z};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) I[3 * i + j] += ms * ((i == j ? r2 : 0.0) - v[i] * v[j]);
+    }
+    const double self = ms * double(d.spacing) * d.spacing / 6.0 * static_cast<double>(n);  // each sample is a small cube
+    for (int i = 0; i < 3; ++i) I[4 * i] += self;
+    for (int i = 0; i < 9; ++i) out.inertia[i] = static_cast<float>(I[i]);
+
+    // Inverse of the (float) inertia; reject a (near) singular one.
+    const double A = out.inertia[0], B = out.inertia[1], C = out.inertia[2], D = out.inertia[3], E = out.inertia[4],
+                 F = out.inertia[5], G = out.inertia[6], H = out.inertia[7], K = out.inertia[8];
+    const double c00 = E * K - F * H, c01 = F * G - D * K, c02 = D * H - E * G;
+    const double det = A * c00 + B * c01 + C * c02;
+    if (!(std::abs(det) > 1.0e-30) || !std::isfinite(det)) return false;
+    const double inv = 1.0 / det;
+    const double m[9] = {c00, C * H - B * K, B * F - C * E, c01, A * K - C * G, C * D - A * F, c02, B * G - A * H, A * E - B * D};
+    for (int i = 0; i < 9; ++i) out.inv_inertia[i] = static_cast<float>(m[i] * inv);
+
+    FluidBodyState st;
+    st.px = d.position.x; st.py = d.position.y; st.pz = d.position.z;
+    st.vx = d.velocity.x; st.vy = d.velocity.y; st.vz = d.velocity.z;
+    st.wx = d.omega.x; st.wy = d.omega.y; st.wz = d.omega.z;
+    if (qn > 0.0f) { st.qx = d.qx / qn; st.qy = d.qy / qn; st.qz = d.qz / qn; st.qw = d.qw / qn; }
+    st.mass = static_cast<float>(mass);
+    st.first = static_cast<std::uint32_t>(first);
+    st.count = static_cast<std::uint32_t>(n);
+    out.state = st;
+    return true;
+}
+
+void fluid_place_body_sample(const FluidBodyState& st, const FluidVec3& l, FluidParticle& p) {
+    const float x = st.qx, y = st.qy, z = st.qz, w = st.qw;
+    const float rx = (1 - 2 * (y * y + z * z)) * l.x + 2 * (x * y - z * w) * l.y + 2 * (x * z + y * w) * l.z;
+    const float ry = 2 * (x * y + z * w) * l.x + (1 - 2 * (x * x + z * z)) * l.y + 2 * (y * z - x * w) * l.z;
+    const float rz = 2 * (x * z - y * w) * l.x + 2 * (y * z + x * w) * l.y + (1 - 2 * (x * x + y * y)) * l.z;
+    p.px = st.px + rx; p.py = st.py + ry; p.pz = st.pz + rz;
+    p.vx = st.vx + st.wy * rz - st.wz * ry;
+    p.vy = st.vy + st.wz * rx - st.wx * rz;
+    p.vz = st.vz + st.wx * ry - st.wy * rx;
+}

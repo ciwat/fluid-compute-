@@ -452,7 +452,7 @@ static void fluid_compute_body(t_fluid_compute* x, t_symbol*, long argc, t_atom*
         : x->system->add_body_box(v[0], v[1], v[2], v[3], v[4], v[5], v[6], static_cast<std::uint32_t>(shape));
     if (!ok)
         object_error((t_object*)x, "fluid.compute: could not add the body (sizes must be positive, the shape must be below %u "
-                                   "and the backend must be cpu)", x->system->shape_count());
+                                   "and the body must fit the particle limit)", x->system->shape_count());
 }
 
 static void fluid_compute_clearbodies(t_fluid_compute* x) {

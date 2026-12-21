@@ -45,7 +45,7 @@ constexpr std::size_t kMaxParticles = 4000000;  // keeps every buffer under D3D1
 constexpr UINT kGroupSize = 64;                 // must match GROUP_SIZE in fluid_kernels.hlsl
 constexpr UINT kMaxGroups = 65535;
 
-// Must match the cbuffer in fluid_kernels.hlsl: six rows of four 32-bit values.
+// Must match the cbuffer in fluid_kernels.hlsl: seven rows of four 32-bit values.
 struct FluidGpuParams {
     float h2, inv_h, h, mass;
     float poly6, spiky, visc, stiffness;
@@ -55,8 +55,13 @@ struct FluidGpuParams {
     std::uint32_t count, table_mask;
     std::uint32_t flags, table_size;
     float spin_response, max_spin;
+    std::uint32_t fluid_count, body_count, sample_count, pad0;
 };
-static_assert(sizeof(FluidGpuParams) == 96, "cbuffer layout mismatch");
+static_assert(sizeof(FluidGpuParams) == 112, "cbuffer layout mismatch");
+static_assert(sizeof(FluidBodyState) == 64, "body state must be 16 words (gStats layout in fluid_kernels.hlsl)");
+constexpr std::size_t kStatsWords = 4;     // gStats words before the first body state
+constexpr std::size_t kBodyWords = 16;
+constexpr std::size_t kBodyConstFloats = 18;
 static_assert(sizeof(FluidParticle) == 32, "HLSL Particle layout mismatch");
 static_assert(sizeof(FluidVec3) == 3 * sizeof(float), "FluidVec3 must be tightly packed");
 static_assert(sizeof(FluidRenderState) == 52 && sizeof(FluidInstance) == 48, "HLSL RenderState/Instance layout mismatch");
@@ -78,6 +83,11 @@ std::string narrow(const wchar_t* w) {
 struct GpuBuffer {
     ComPtr<ID3D11Buffer> buffer;
     ComPtr<ID3D11UnorderedAccessView> uav;
+};
+
+struct GpuReadBuffer {
+    ComPtr<ID3D11Buffer> buffer;
+    ComPtr<ID3D11ShaderResourceView> srv;
 };
 
 class D3D11FluidSolver final : public IFluidSolver {
@@ -113,21 +123,62 @@ public:
             fail("too many particles for the D3D11 backend");
             return;
         }
-        n_ = particles.size();
-        table_ = fluid_table_size(n_);
         stats_ = FluidStepStats{};
         max_speed_ = 0.0f;
-        pending_pos_ = pending_stats_ = false;
-        gpu_ahead_ = false;
-        render_cache_.assign(n_, FluidRenderState{});
-        render_cache_valid_ = true;
+        n_fluid_ = particles.size();
+        body_states_.clear();
+        body_local_.clear();
+        body_consts_.clear();
+        upload(std::move(particles), std::vector<FluidRenderState>(n_fluid_));
+    }
 
-        pos_cache_.resize(n_);
-        for (std::size_t i = 0; i < n_; ++i) pos_cache_[i] = {particles[i].px, particles[i].py, particles[i].pz};
-        particles_cache_ = std::move(particles);
-        cache_valid_ = true;
-        if (n_ == 0) return;
-        create_buffers();
+    // ---- rigid bodies ------------------------------------------------------
+    // Adding or removing a body is rare, so it reads everything back, edits the CPU
+    // copies and uploads them again into fresh buffers.
+    bool add_body(const FluidBodyDesc& d) override {
+        if (!error_.empty() || n_fluid_ == 0) return false;
+        if (n_ + d.samples.size() > kMaxParticles) return false;
+        FluidBodyBuild built;
+        if (!fluid_build_body(d, config_.rest_density, n_, built)) return false;
+        if (!sync_all()) return false;
+        const auto index = static_cast<float>(body_states_.size());
+        std::vector<FluidParticle> particles = particles_cache_;
+        std::vector<FluidRenderState> render = render_cache_;
+        for (const FluidVec3& l : built.local) {
+            FluidParticle p{};
+            fluid_place_body_sample(built.state, l, p);
+            particles.push_back(p);
+            FluidRenderState rs{};
+            rs.flags = kFluidFlagActive | kFluidFlagBody;
+            render.push_back(rs);
+            body_local_.insert(body_local_.end(), {l.x, l.y, l.z, index});
+        }
+        body_consts_.insert(body_consts_.end(), built.inertia, built.inertia + 9);
+        body_consts_.insert(body_consts_.end(), built.inv_inertia, built.inv_inertia + 9);
+        body_states_.push_back(built.state);
+        upload(std::move(particles), std::move(render));
+        return error_.empty();
+    }
+
+    void clear_bodies() override {
+        if (body_states_.empty() || !error_.empty()) return;
+        if (!sync_all()) return;
+        std::vector<FluidParticle> particles(particles_cache_.begin(), particles_cache_.begin() + n_fluid_);
+        std::vector<FluidRenderState> render(render_cache_.begin(), render_cache_.begin() + n_fluid_);
+        body_states_.clear();
+        body_local_.clear();
+        body_consts_.clear();
+        upload(std::move(particles), std::move(render));
+    }
+
+    const std::vector<FluidBodyState>& bodies() const noexcept override {
+        auto* self = const_cast<D3D11FluidSolver*>(this);
+        try { self->refresh_stats(true); } catch (...) {}  // body states ride on the stats readback
+        return body_states_;
+    }
+
+    std::uint32_t body_particle_count() const noexcept override {
+        return static_cast<std::uint32_t>(n_ - n_fluid_);
     }
 
     const std::vector<FluidParticle>& particles() const noexcept override {
@@ -159,6 +210,9 @@ public:
         p.table_size = table_;
         p.spin_response = config_.spin_response;
         p.max_spin = kFluidMaxSpin;
+        p.fluid_count = static_cast<std::uint32_t>(n_fluid_);
+        p.body_count = static_cast<std::uint32_t>(body_states_.size());
+        p.sample_count = static_cast<std::uint32_t>(n_ - n_fluid_);
         ctx_->UpdateSubresource(cb_.Get(), 0, nullptr, &p, 0, 0);
 
         bind_resources();
@@ -168,6 +222,10 @@ public:
             dispatch(cs_build_, n_);
             dispatch(cs_density_, n_);
             dispatch(cs_force_, n_);
+            if (!body_states_.empty()) {
+                dispatch(cs_body_integrate_, body_states_.size());
+                dispatch(cs_body_samples_, n_ - n_fluid_);
+            }
         }
         dispatch(cs_pack_, n_);
 
@@ -301,6 +359,7 @@ public:
     bool compile_shaders() {
         return compile_one("CSClear", cs_clear_) && compile_one("CSBuild", cs_build_) &&
                compile_one("CSDensity", cs_density_) && compile_one("CSForce", cs_force_) &&
+               compile_one("CSBodyIntegrate", cs_body_integrate_) && compile_one("CSBodySamples", cs_body_samples_) &&
                compile_one("CSPack", cs_pack_);
     }
 
@@ -332,6 +391,26 @@ public:
         return SUCCEEDED(hr) || fail("creating a UAV failed (" + hr_string(hr) + ")");
     }
 
+    bool make_read(UINT stride, UINT count, const void* init, GpuReadBuffer& out) {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = stride * count;
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        bd.StructureByteStride = stride;
+        D3D11_SUBRESOURCE_DATA sd{};
+        sd.pSysMem = init;
+        HRESULT hr = device_->CreateBuffer(&bd, init ? &sd : nullptr, &out.buffer);
+        if (FAILED(hr)) return fail("creating a read-only buffer failed (" + hr_string(hr) + ")");
+        D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
+        sv.Format = DXGI_FORMAT_UNKNOWN;
+        sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+        sv.Buffer.FirstElement = 0;
+        sv.Buffer.NumElements = count;
+        hr = device_->CreateShaderResourceView(out.buffer.Get(), &sv, &out.srv);
+        return SUCCEEDED(hr) || fail("creating an SRV failed (" + hr_string(hr) + ")");
+    }
+
     bool make_staging(UINT stride, UINT count, ComPtr<ID3D11Buffer>& out) {
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = stride * count;
@@ -343,18 +422,56 @@ public:
         return SUCCEEDED(hr) || fail("creating a staging buffer failed (" + hr_string(hr) + ")");
     }
 
+    // Replaces the whole GPU state with these particles and render states (bodies come
+    // from body_states_ / body_local_ / body_consts_). Caches are valid afterwards.
+    void upload(std::vector<FluidParticle> particles, std::vector<FluidRenderState> render) {
+        n_ = particles.size();
+        table_ = fluid_table_size(n_);
+        pending_pos_ = pending_stats_ = false;
+        gpu_ahead_ = false;
+        render.resize(n_);
+        render_cache_ = std::move(render);
+        render_cache_valid_ = true;
+        pos_cache_.resize(n_);
+        for (std::size_t i = 0; i < n_; ++i) pos_cache_[i] = {particles[i].px, particles[i].py, particles[i].pz};
+        particles_cache_ = std::move(particles);
+        cache_valid_ = true;
+        if (n_ == 0) return;
+        create_buffers();
+    }
+
+    // Brings every CPU copy (particles, render state, body states) up to date.
+    bool sync_all() {
+        sync_particle_cache();
+        sync_render_cache();
+        refresh_stats(true);
+        return error_.empty();
+    }
+
     bool create_buffers() {
         const auto n = static_cast<UINT>(n_);
+        stats_words_ = kStatsWords + kBodyWords * body_states_.size();
+        std::vector<std::uint32_t> words(stats_words_, 0u);
+        if (!body_states_.empty())
+            std::memcpy(words.data() + kStatsWords, body_states_.data(), body_states_.size() * sizeof(FluidBodyState));
+        body_data_ = {};
+        if (body_consts_.size() != kBodyConstFloats * body_states_.size() || body_local_.size() != 4 * (n_ - n_fluid_))
+            return fail("internal: rigid-body data is inconsistent");
+        if (!body_states_.empty()) {
+            std::vector<float> data(body_local_);
+            data.insert(data.end(), body_consts_.begin(), body_consts_.end());
+            if (!make_read(sizeof(float), static_cast<UINT>(data.size()), data.data(), body_data_)) return false;
+        }
         return make_structured(sizeof(FluidParticle), n, particles_cache_.data(), a_) &&
                make_structured(sizeof(FluidParticle), n, nullptr, b_) &&
                make_structured(sizeof(int), table_, nullptr, head_) &&
                make_structured(sizeof(int), n, nullptr, next_) &&
-               make_structured(sizeof(std::uint32_t), 4, nullptr, stats_buf_) &&
+               make_structured(sizeof(std::uint32_t), static_cast<UINT>(stats_words_), words.data(), stats_buf_) &&
                make_structured(sizeof(float), 3 * n, nullptr, pos_buf_) &&
                make_structured(sizeof(FluidRenderState), n, render_cache_.data(), render_) &&
                make_structured(sizeof(FluidInstance), n, nullptr, inst_buf_) &&
                make_staging(sizeof(float), 3 * n, stage_pos_) &&
-               make_staging(sizeof(std::uint32_t), 4, stage_stats_) &&
+               make_staging(sizeof(std::uint32_t), static_cast<UINT>(stats_words_), stage_stats_) &&
                make_staging(sizeof(FluidParticle), n, stage_particles_) &&
                make_staging(sizeof(FluidRenderState), n, stage_render_) &&
                make_staging(sizeof(FluidInstance), n, stage_inst_);
@@ -369,11 +486,15 @@ public:
         ctx_->CSSetUnorderedAccessViews(0, 8, uavs, nullptr);
         ID3D11Buffer* cbs[1] = {cb_.Get()};
         ctx_->CSSetConstantBuffers(0, 1, cbs);
+        ID3D11ShaderResourceView* srvs[1] = {body_data_.srv.Get()};  // null without bodies; only body kernels read it
+        ctx_->CSSetShaderResources(0, 1, srvs);
     }
 
     void unbind_resources() {
         ID3D11UnorderedAccessView* none[8] = {};
         ctx_->CSSetUnorderedAccessViews(0, 8, none, nullptr);
+        ID3D11ShaderResourceView* no_srv[1] = {};
+        ctx_->CSSetShaderResources(0, 1, no_srv);
     }
 
     void run_pack() {
@@ -413,6 +534,8 @@ public:
         std::memcpy(&max_speed_, &bits, sizeof bits);
         stats_.max_speed = max_speed_;
         stats_.mean_density_ratio = static_cast<float>(s[1]) / 64.0f / static_cast<float>(n_);
+        if (!body_states_.empty() && stats_words_ >= kStatsWords + kBodyWords * body_states_.size())
+            std::memcpy(static_cast<void*>(body_states_.data()), s + kStatsWords, body_states_.size() * sizeof(FluidBodyState));
         ctx_->Unmap(stage_stats_.Get(), 0);
         pending_stats_ = false;
     }
@@ -449,11 +572,17 @@ private:
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> ctx_;
-    ComPtr<ID3D11ComputeShader> cs_clear_, cs_build_, cs_density_, cs_force_, cs_pack_;
+    ComPtr<ID3D11ComputeShader> cs_clear_, cs_build_, cs_density_, cs_force_, cs_body_integrate_, cs_body_samples_, cs_pack_;
     ComPtr<ID3D11Buffer> cb_, stage_pos_, stage_stats_, stage_particles_, stage_render_, stage_inst_;
     GpuBuffer a_, b_, head_, next_, stats_buf_, pos_buf_, render_, inst_buf_;
+    GpuReadBuffer body_data_;
 
     std::size_t n_ = 0;
+    std::size_t n_fluid_ = 0;     // particles before the first body sample
+    std::size_t stats_words_ = kStatsWords;
+    std::vector<FluidBodyState> body_states_;  // CPU copy, refreshed with the stats readback
+    std::vector<float> body_local_;            // per sample: body-frame x, y, z, body index (gBodyData)
+    std::vector<float> body_consts_;           // per body: inertia, inverse inertia (gBodyData after the samples)
     std::uint32_t table_ = 1024;
     float max_speed_ = 0.0f;
     bool pending_pos_ = false, pending_stats_ = false, cache_valid_ = true;

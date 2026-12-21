@@ -7,13 +7,21 @@
 // no float3, no groupshared, no barriers, no out-parameters, no attributes
 // other than through the macros below.
 //
-// Per substep: CSClear -> CSBuild -> CSDensity -> CSForce.
+// Per substep: CSClear -> CSBuild -> CSDensity -> CSForce [-> CSBodyIntegrate -> CSBodySamples].
 //   gA  = authoritative particles (read by Build/Density, written by Force)
 //   gB  = scratch copy of gA carrying density/pressure (written by Density,
 //         read by Force). Force never reads what it writes, so no races.
 // Object particles (flag bit 1) additionally spin with the flow: CSForce
 // estimates the local vorticity and rotates gR[i], a separate render-state
 // buffer that only the particle itself reads or writes.
+// Rigid bodies: body sample particles (flag bit 2) are the last gSampleCount
+// particles, starting at gFluidCount. CSForce does not move them: it stores their
+// fluid acceleration (no gravity) in their velocity slot. CSBodyIntegrate (one
+// thread per body, samples summed in a fixed order) turns those into one force and
+// torque and steps the body; CSBodySamples then puts every sample back on its body
+// with the body's velocity. Body states live in gStats from word 4 on (16 words each,
+// the layout of FluidBodyState); per-sample body-frame offsets and per-body inertia
+// are read-only in gBodyData. This repeats integrate_bodies() in fluid_sph_solver.cpp.
 // The neighbor grid is a hashed linked list: gHead[bucket] is the newest
 // particle in the bucket and gNext[i] the one before it.
 
@@ -62,16 +70,20 @@ CBUFFER_BEGIN
     float gGravX; float gGravY; float gGravZ; float gDt;
     float gBoundsMin; float gBoundsMax; uint gCount; uint gTableMask;
     uint gFlags; uint gTableSize; float gSpinResponse; float gMaxSpin;
+    uint gFluidCount; uint gBodyCount; uint gSampleCount; uint gPad0;
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
 RWStructuredBuffer<Particle> gB REG(u1);
 RWStructuredBuffer<int>      gHead REG(u2);
 RWStructuredBuffer<int>      gNext REG(u3);
-RWStructuredBuffer<uint>     gStats REG(u4);   // [0]=max speed bits, [1]=density sum (x64 fixed point)
+RWStructuredBuffer<uint>     gStats REG(u4);   // [0]=max speed bits, [1]=density sum (x64 fixed point), [4..]=body states
 RWStructuredBuffer<float>    gPos REG(u5);     // packed xyz, 3 floats per particle
 RWStructuredBuffer<RenderState> gR REG(u6);    // orientation, spin, scale, shape, flags
 RWStructuredBuffer<Instance> gInst REG(u7);    // packed per-particle readback record (D3D11 allows 8 UAVs)
+// Read-only body data: per sample k, [4k..4k+3] = body-frame x, y, z and the body index;
+// then per body b, from 4*gSampleCount + 18b: inertia (9, row-major) and its inverse (9).
+StructuredBuffer<float>      gBodyData REG(t0);
 
 // gFlags: bit 0 clamps negative pressure, bit 1 turns on the wall boundary terms.
 // WallDensityFraction / WallForceFactor repeat fluid_wall_density_fraction / fluid_wall_force_factor
@@ -191,9 +203,11 @@ KERNEL(CSForce) {
     int cy = CellCoord(pi.py);
     int cz = CellCoord(pi.pz);
 
+    bool isBody = (gR[i].flags & 4u) != 0u;
     float ax = gGravX;
     float ay = gGravY;
     float az = gGravZ;
+    if (isBody) { ax = 0.0f; ay = 0.0f; az = 0.0f; }  // a body feels gravity as a whole, not per sample
     float rhoi = max(pi.density, 1.0e-6f);
     float pi_term = pi.pressure / (rhoi * rhoi);
     bool isObject = (gR[i].flags & 2u) != 0u;
@@ -273,6 +287,16 @@ KERNEL(CSForce) {
         if (dhi2 < gH) az -= pf * WallForceFactor(dhi2);
     }
 
+    if (isBody) {
+        // Keep the fluid acceleration for CSBodyIntegrate; CSBodySamples restores the velocity.
+        float bspeed = min(sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz), gVmax);
+        pi.vx = ax; pi.vy = ay; pi.vz = az;
+        gA[i] = pi;
+        InterlockedMax(gStats[0], asuint(bspeed));
+        InterlockedAdd(gStats[1], (uint)(pi.density / gRest * 64.0f + 0.5f));
+        return;
+    }
+
     pi.vx += ax * gDt; pi.vy += ay * gDt; pi.vz += az * gDt;
     float speed = sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz);
     if (speed > gVmax) {
@@ -323,6 +347,151 @@ KERNEL(CSForce) {
     gA[i] = pi;
     InterlockedMax(gStats[0], asuint(min(speed, gVmax)));
     InterlockedAdd(gStats[1], (uint)(pi.density / gRest * 64.0f + 0.5f));
+}
+
+KERNEL(CSBodyIntegrate) {
+    uint b = DTid.x;
+    if (b >= gBodyCount) return;
+    uint w = 4u + 16u * b;
+    float px = asfloat(gStats[w + 0u]); float py = asfloat(gStats[w + 1u]); float pz = asfloat(gStats[w + 2u]);
+    float vx = asfloat(gStats[w + 3u]); float vy = asfloat(gStats[w + 4u]); float vz = asfloat(gStats[w + 5u]);
+    float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]); float qz = asfloat(gStats[w + 8u]);
+    float qw = asfloat(gStats[w + 9u]);
+    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
+    float mass = asfloat(gStats[w + 13u]);
+    uint first = gStats[w + 14u];
+    uint count = gStats[w + 15u];
+    uint base = first - gFluidCount;      // first sample's index in gBodyData
+    uint cst = 4u * gSampleCount + 18u * b;
+
+    // R from the current orientation (row-major, as mat_from_quat)
+    float r00 = 1.0f - 2.0f * (qy * qy + qz * qz); float r01 = 2.0f * (qx * qy - qz * qw); float r02 = 2.0f * (qx * qz + qy * qw);
+    float r10 = 2.0f * (qx * qy + qz * qw); float r11 = 1.0f - 2.0f * (qx * qx + qz * qz); float r12 = 2.0f * (qy * qz - qx * qw);
+    float r20 = 2.0f * (qx * qz - qy * qw); float r21 = 2.0f * (qy * qz + qx * qw); float r22 = 1.0f - 2.0f * (qx * qx + qy * qy);
+
+    // Force and torque from the samples' fluid accelerations, in sample order.
+    float fx = 0.0f; float fy = 0.0f; float fz = 0.0f;
+    float tx = 0.0f; float ty = 0.0f; float tz = 0.0f;
+    for (uint k = 0u; k < count; ++k) {
+        float lx = gBodyData[4u * (base + k) + 0u];
+        float ly = gBodyData[4u * (base + k) + 1u];
+        float lz = gBodyData[4u * (base + k) + 2u];
+        float rx = r00 * lx + r01 * ly + r02 * lz;
+        float ry = r10 * lx + r11 * ly + r12 * lz;
+        float rz = r20 * lx + r21 * ly + r22 * lz;
+        Particle sp = gA[first + k];
+        float sax = gMass * sp.vx;
+        float say = gMass * sp.vy;
+        float saz = gMass * sp.vz;
+        fx += sax; fy += say; fz += saz;
+        tx += ry * saz - rz * say; ty += rz * sax - rx * saz; tz += rx * say - ry * sax;
+    }
+    float invMass = 1.0f / mass;
+    vx += (gGravX + fx * invMass) * gDt;
+    vy += (gGravY + fy * invMass) * gDt;
+    vz += (gGravZ + fz * invMass) * gDt;
+
+    // World inertia applied as R I R^T: gyro = w x (Iw w); alpha = Iw^-1 (tau - gyro).
+    float u0 = r00 * wx + r10 * wy + r20 * wz;
+    float u1 = r01 * wx + r11 * wy + r21 * wz;
+    float u2 = r02 * wx + r12 * wy + r22 * wz;
+    float j0 = gBodyData[cst + 0u] * u0 + gBodyData[cst + 1u] * u1 + gBodyData[cst + 2u] * u2;
+    float j1 = gBodyData[cst + 3u] * u0 + gBodyData[cst + 4u] * u1 + gBodyData[cst + 5u] * u2;
+    float j2 = gBodyData[cst + 6u] * u0 + gBodyData[cst + 7u] * u1 + gBodyData[cst + 8u] * u2;
+    float iwx = r00 * j0 + r01 * j1 + r02 * j2;
+    float iwy = r10 * j0 + r11 * j1 + r12 * j2;
+    float iwz = r20 * j0 + r21 * j1 + r22 * j2;
+    float ex = tx - (wy * iwz - wz * iwy);
+    float ey = ty - (wz * iwx - wx * iwz);
+    float ez = tz - (wx * iwy - wy * iwx);
+    u0 = r00 * ex + r10 * ey + r20 * ez;
+    u1 = r01 * ex + r11 * ey + r21 * ez;
+    u2 = r02 * ex + r12 * ey + r22 * ez;
+    j0 = gBodyData[cst + 9u] * u0 + gBodyData[cst + 10u] * u1 + gBodyData[cst + 11u] * u2;
+    j1 = gBodyData[cst + 12u] * u0 + gBodyData[cst + 13u] * u1 + gBodyData[cst + 14u] * u2;
+    j2 = gBodyData[cst + 15u] * u0 + gBodyData[cst + 16u] * u1 + gBodyData[cst + 17u] * u2;
+    wx += (r00 * j0 + r01 * j1 + r02 * j2) * gDt;
+    wy += (r10 * j0 + r11 * j1 + r12 * j2) * gDt;
+    wz += (r20 * j0 + r21 * j1 + r22 * j2) * gDt;
+    float wlen = sqrt(wx * wx + wy * wy + wz * wz);
+    if (wlen > gMaxSpin) { float ws = gMaxSpin / wlen; wx *= ws; wy *= ws; wz *= ws; }
+
+    px += vx * gDt; py += vy * gDt; pz += vz * gDt;
+    float angle = 0.0f;
+    if (wlen > 0.0f) angle = min(wlen, gMaxSpin) * gDt;
+    if (angle > 0.0f) {  // q = dq * q, an exact axis-angle step
+        float sh = sin(0.5f * angle) / max(wlen, 1.0e-12f);
+        float ch = cos(0.5f * angle);
+        float dx = wx * sh; float dy = wy * sh; float dz = wz * sh;
+        float nx = ch * qx + dx * qw + dy * qz - dz * qy;
+        float ny = ch * qy - dx * qz + dy * qw + dz * qx;
+        float nz = ch * qz + dx * qy - dy * qx + dz * qw;
+        float nw = ch * qw - dx * qx - dy * qy - dz * qz;
+        float qinv = 1.0f / sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
+        qx = nx * qinv; qy = ny * qinv; qz = nz * qinv; qw = nw * qinv;
+    }
+
+    // Keep every sample inside the box: shift the whole body, bounce its velocity.
+    r00 = 1.0f - 2.0f * (qy * qy + qz * qz); r01 = 2.0f * (qx * qy - qz * qw); r02 = 2.0f * (qx * qz + qy * qw);
+    r10 = 2.0f * (qx * qy + qz * qw); r11 = 1.0f - 2.0f * (qx * qx + qz * qz); r12 = 2.0f * (qy * qz - qx * qw);
+    r20 = 2.0f * (qx * qz - qy * qw); r21 = 2.0f * (qy * qz + qx * qw); r22 = 1.0f - 2.0f * (qx * qx + qy * qy);
+    float lo0 = 1.0e30f; float lo1 = 1.0e30f; float lo2 = 1.0e30f;
+    float hi0 = -1.0e30f; float hi1 = -1.0e30f; float hi2 = -1.0e30f;
+    for (uint k2 = 0u; k2 < count; ++k2) {
+        float lx2 = gBodyData[4u * (base + k2) + 0u];
+        float ly2 = gBodyData[4u * (base + k2) + 1u];
+        float lz2 = gBodyData[4u * (base + k2) + 2u];
+        float ox = r00 * lx2 + r01 * ly2 + r02 * lz2;
+        float oy = r10 * lx2 + r11 * ly2 + r12 * lz2;
+        float oz = r20 * lx2 + r21 * ly2 + r22 * lz2;
+        lo0 = min(lo0, ox); hi0 = max(hi0, ox);
+        lo1 = min(lo1, oy); hi1 = max(hi1, oy);
+        lo2 = min(lo2, oz); hi2 = max(hi2, oz);
+    }
+    bool contact = false;
+    if (px + lo0 < gBoundsMin) { px = gBoundsMin - lo0; if (vx < 0.0f) vx = -vx * gRestitution; contact = true; }
+    else if (px + hi0 > gBoundsMax) { px = gBoundsMax - hi0; if (vx > 0.0f) vx = -vx * gRestitution; contact = true; }
+    if (py + lo1 < gBoundsMin) { py = gBoundsMin - lo1; if (vy < 0.0f) vy = -vy * gRestitution; contact = true; }
+    else if (py + hi1 > gBoundsMax) { py = gBoundsMax - hi1; if (vy > 0.0f) vy = -vy * gRestitution; contact = true; }
+    if (pz + lo2 < gBoundsMin) { pz = gBoundsMin - lo2; if (vz < 0.0f) vz = -vz * gRestitution; contact = true; }
+    else if (pz + hi2 > gBoundsMax) { pz = gBoundsMax - hi2; if (vz > 0.0f) vz = -vz * gRestitution; contact = true; }
+    if (contact) { wx *= 0.95f; wy *= 0.95f; wz *= 0.95f; }  // crude wall friction on spin
+
+    if (!isfinite(px + py + pz + vx + vy + vz + wx + wy + wz + qx + qy + qz + qw)) {
+        // a diverged body restarts at rest in the middle of the box
+        float mid = 0.5f * (gBoundsMin + gBoundsMax);
+        px = mid; py = mid; pz = mid;
+        vx = 0.0f; vy = 0.0f; vz = 0.0f; wx = 0.0f; wy = 0.0f; wz = 0.0f;
+        qx = 0.0f; qy = 0.0f; qz = 0.0f; qw = 1.0f;
+    }
+    gStats[w + 0u] = asuint(px); gStats[w + 1u] = asuint(py); gStats[w + 2u] = asuint(pz);
+    gStats[w + 3u] = asuint(vx); gStats[w + 4u] = asuint(vy); gStats[w + 5u] = asuint(vz);
+    gStats[w + 6u] = asuint(qx); gStats[w + 7u] = asuint(qy); gStats[w + 8u] = asuint(qz); gStats[w + 9u] = asuint(qw);
+    gStats[w + 10u] = asuint(wx); gStats[w + 11u] = asuint(wy); gStats[w + 12u] = asuint(wz);
+}
+
+KERNEL(CSBodySamples) {
+    uint k = DTid.x;
+    if (k >= gSampleCount) return;
+    uint i = gFluidCount + k;
+    float lx = gBodyData[4u * k + 0u];
+    float ly = gBodyData[4u * k + 1u];
+    float lz = gBodyData[4u * k + 2u];
+    uint w = 4u + 16u * (uint)gBodyData[4u * k + 3u];
+    float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]);
+    float qz = asfloat(gStats[w + 8u]); float qw = asfloat(gStats[w + 9u]);
+    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
+    float rx = (1.0f - 2.0f * (qy * qy + qz * qz)) * lx + 2.0f * (qx * qy - qz * qw) * ly + 2.0f * (qx * qz + qy * qw) * lz;
+    float ry = 2.0f * (qx * qy + qz * qw) * lx + (1.0f - 2.0f * (qx * qx + qz * qz)) * ly + 2.0f * (qy * qz - qx * qw) * lz;
+    float rz = 2.0f * (qx * qz - qy * qw) * lx + 2.0f * (qy * qz + qx * qw) * ly + (1.0f - 2.0f * (qx * qx + qy * qy)) * lz;
+    Particle p = gA[i];
+    p.px = asfloat(gStats[w + 0u]) + rx;
+    p.py = asfloat(gStats[w + 1u]) + ry;
+    p.pz = asfloat(gStats[w + 2u]) + rz;
+    p.vx = asfloat(gStats[w + 3u]) + wy * rz - wz * ry;
+    p.vy = asfloat(gStats[w + 4u]) + wz * rx - wx * rz;
+    p.vz = asfloat(gStats[w + 5u]) + wx * ry - wy * rx;
+    gA[i] = p;
 }
 
 KERNEL(CSPack) {

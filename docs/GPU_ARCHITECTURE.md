@@ -93,7 +93,8 @@ texture, or staying on readback.
 1. Done: render state in a separate buffer; instance matrices for `jit.gl.multiple`.
 2. Phases 1 and 2 in Max: written as `examples/fluid_depth.maxpat` (two `jit.gl.node @capture 1` float targets, depth shaders, `jit.gl.slab` selector). Not yet run in Max.
 3. Phases 3 and 4: written as `examples/fluid_ssf.maxpat` (bilateral blur, normals, Fresnel, absorption, thickness target). Not yet run in Max.
-4. Coarse occupancy field: a count per coarse cell via atomic add, on its own
+4. Rigid bodies on the GPU: done (CSBodyIntegrate / CSBodySamples; body states in gStats, read-only body data in an SRV because all eight UAV slots are taken). No per-substep CPU round trip.
+5. Coarse occupancy field: a count per coarse cell via atomic add, on its own
    grid, independent of the physics grid (phase 5).
-5. Replace the linked-list grid with sorted cell ranges if profiling shows
+6. Replace the linked-list grid with sorted cell ranges if profiling shows
    neighbor traversal is the bottleneck.

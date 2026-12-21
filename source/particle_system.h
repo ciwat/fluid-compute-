@@ -68,7 +68,7 @@ public:
     // Cube the grid covers. lo >= hi (the default) means the simulation bounds.
     void set_grid_range(float lo, float hi);
 
-    // ---- rigid bodies (CPU backend only) ----
+    // ---- rigid bodies (both backends) ----
     // A body is a sphere or box of sample particles that the fluid pushes and that pushes
     // the fluid back. `density_ratio` is body density / fluid density: below 1 it floats,
     // above 1 it sinks. `shape` picks which instance group (shapes N) draws it; the
@@ -119,7 +119,7 @@ private:
     FluidVec3 shape_scale_[kMaxShapes];
     FluidVec3 shape_offset_[kMaxShapes];
     std::vector<FluidInstance> instances_;
-    struct BodyVisual { std::uint32_t shape; float sx, sy, sz; };
+    struct BodyVisual { std::uint32_t shape; float sx, sy, sz; FluidBodyDesc desc; };  // desc: to rebuild on a backend switch
     std::vector<BodyVisual> body_visuals_;
     bool add_body_samples(std::vector<FluidVec3> samples, float sx, float sy, float sz, float x, float y, float z,
                           float density_ratio, std::uint32_t shape);

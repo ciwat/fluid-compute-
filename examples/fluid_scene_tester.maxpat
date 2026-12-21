@@ -1077,7 +1077,7 @@
       20
      ],
      "outlettype": [],
-     "text": "3. Scenes: click a button (or its message) to set everything up; follow-up messages fire on timers. A new click cancels pending ones. Bodies need the cpu backend: those scenes are slow (about 20 fps)."
+     "text": "3. Scenes: click a button (or its message) to set everything up; follow-up messages fire on timers. A new click cancels pending ones. All scenes run on the GPU backend, bodies included; switch to backend cpu to compare."
     }
    },
    {
@@ -1610,7 +1610,7 @@
       34
      ],
      "outlettype": [],
-     "text": "3. heavy sphere into the pool (cpu backend, needs the pool settled first)"
+     "text": "3. heavy sphere into the pool (needs the pool settled first)"
     }
    },
    {
@@ -1666,7 +1666,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend cpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
     }
    },
    {
@@ -1810,7 +1810,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend cpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
     }
    },
    {
@@ -1954,7 +1954,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend cpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
     }
    },
    {

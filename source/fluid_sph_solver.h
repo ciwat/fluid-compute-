@@ -142,7 +142,7 @@ public:
     // device loss). The caller should switch backends.
     virtual const char* last_error() const noexcept { return ""; }
 
-    // Rigid bodies (CPU backend only for now). add_body appends the body's samples after
+    // Rigid bodies (CPU and D3D11 backends). add_body appends the body's samples after
     // the fluid particles and returns false if the backend cannot do it or the input is
     // invalid. set_particles() removes every body.
     virtual bool add_body(const FluidBodyDesc&) { return false; }

@@ -164,14 +164,14 @@ void ParticleSystem::build_instances(std::vector<InstanceGroup>& groups) {
 
 bool ParticleSystem::add_body_samples(std::vector<FluidVec3> samples, float sx, float sy, float sz, float x, float y,
                                       float z, float density_ratio, std::uint32_t shape) {
-    if (backend_ != FluidBackend::Cpu || shape >= shape_count_ || samples.empty()) return false;
+    if (shape >= shape_count_ || samples.empty()) return false;
     FluidBodyDesc d;
     d.samples = std::move(samples);
     d.spacing = solver_->config().particle_spacing;
     d.density_ratio = density_ratio;
     d.position = {x, y, z};
     if (!solver_->add_body(d)) return false;
-    body_visuals_.push_back({shape, sx, sy, sz});
+    body_visuals_.push_back({shape, sx, sy, sz, std::move(d)});
     return true;
 }
 
@@ -242,10 +242,6 @@ void ParticleSystem::refresh_positions() {
 
 bool ParticleSystem::set_backend(FluidBackend backend, std::string* error) {
     if (backend == backend_) return true;
-    if (body_count() > 0) {
-        if (error) *error = "rigid bodies only run on the cpu backend; send clearbodies before switching";
-        return false;
-    }
     const FluidSPHConfig config = solver_->config();
     std::unique_ptr<IFluidSolver> next;
     std::string why;
@@ -258,8 +254,28 @@ bool ParticleSystem::set_backend(FluidBackend backend, std::string* error) {
         if (error) *error = why;
         return false;
     }
-    next->set_particles(solver_->particles());  // full readback from the old backend
-    next->set_render_state(solver_->render_state());
+    // Full readback from the old backend. Bodies are rebuilt in the new one from their
+    // descriptions at their current state, so they carry on where they were.
+    const std::vector<FluidBodyState> states = solver_->bodies();
+    std::vector<FluidParticle> fluid = solver_->particles();
+    std::vector<FluidRenderState> render = solver_->render_state();
+    const std::size_t keep = fluid.size() - solver_->body_particle_count();
+    fluid.resize(keep);
+    render.resize(keep);
+    next->set_particles(std::move(fluid));
+    next->set_render_state(std::move(render));
+    for (std::size_t b = 0; b < states.size() && b < body_visuals_.size(); ++b) {
+        FluidBodyDesc d = body_visuals_[b].desc;
+        const FluidBodyState& st = states[b];
+        d.position = {st.px, st.py, st.pz};
+        d.velocity = {st.vx, st.vy, st.vz};
+        d.omega = {st.wx, st.wy, st.wz};
+        d.qx = st.qx; d.qy = st.qy; d.qz = st.qz; d.qw = st.qw;
+        if (!next->add_body(d) && next->last_error()[0] == '\0') {
+            if (error) *error = "could not move a rigid body to the new backend";
+            return false;
+        }
+    }
     if (next->last_error()[0] != '\0') {
         if (error) *error = next->last_error();
         return false;

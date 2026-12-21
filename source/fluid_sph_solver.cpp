@@ -59,19 +59,6 @@ FluidVec3 mat_apply(const Mat3& a, const FluidVec3& v) {
     return {a.m[0] * v.x + a.m[1] * v.y + a.m[2] * v.z, a.m[3] * v.x + a.m[4] * v.y + a.m[5] * v.z,
             a.m[6] * v.x + a.m[7] * v.y + a.m[8] * v.z};
 }
-// Inverse of a symmetric positive definite matrix; false if (near) singular.
-bool mat_inverse(const Mat3& a, Mat3& out) {
-    const double A = a.m[0], B = a.m[1], C = a.m[2], D = a.m[3], E = a.m[4], F = a.m[5], G = a.m[6], H = a.m[7], I = a.m[8];
-    const double c00 = E * I - F * H, c01 = F * G - D * I, c02 = D * H - E * G;
-    const double det = A * c00 + B * c01 + C * c02;
-    if (!(std::abs(det) > 1.0e-30) || !std::isfinite(det)) return false;
-    const double inv = 1.0 / det;
-    out = {{static_cast<float>(c00 * inv), static_cast<float>((C * H - B * I) * inv), static_cast<float>((B * F - C * E) * inv),
-            static_cast<float>(c01 * inv), static_cast<float>((A * I - C * G) * inv), static_cast<float>((C * D - A * F) * inv),
-            static_cast<float>(c02 * inv), static_cast<float>((B * G - A * H) * inv), static_cast<float>((A * E - B * D) * inv)}};
-    return true;
-}
-
 struct Body {
     std::vector<FluidVec3> local;  // samples about the centre of mass, body frame
     Mat3 inertia{};                // body frame
@@ -130,49 +117,14 @@ public:
 
     // ---- rigid bodies ----
     bool add_body(const FluidBodyDesc& d) override {
-        const std::size_t n = d.samples.size();
-        if (n == 0 || n > kFluidMaxBodySamples || particles_.size() + n > 4000000) return false;
-        if (!(d.spacing > 0.0f) || !std::isfinite(d.spacing) || !std::isfinite(d.density_ratio)) return false;
-        const FluidVec3 pv[3] = {d.position, d.velocity, d.omega};
-        for (const auto& v : pv)
-            if (!std::isfinite(v.x + v.y + v.z)) return false;
-        double cx = 0, cy = 0, cz = 0;
-        for (const auto& s : d.samples) {
-            if (!std::isfinite(s.x + s.y + s.z)) return false;
-            cx += s.x; cy += s.y; cz += s.z;
-        }
-        cx /= n; cy /= n; cz /= n;
-        float qn = std::sqrt(d.qx * d.qx + d.qy * d.qy + d.qz * d.qz + d.qw * d.qw);
-        if (!std::isfinite(qn) || qn < 1.0e-6f) qn = 0.0f;
-
+        if (particles_.size() + d.samples.size() > 4000000) return false;
+        FluidBodyBuild built;
+        if (!fluid_build_body(d, config_.rest_density, particles_.size(), built)) return false;
         Body body;
-        body.local.reserve(n);
-        for (const auto& s : d.samples)
-            body.local.push_back({static_cast<float>(s.x - cx), static_cast<float>(s.y - cy), static_cast<float>(s.z - cz)});
-        const float ratio = std::clamp(d.density_ratio, kFluidMinBodyRatio, kFluidMaxBodyRatio);
-        const double volume = static_cast<double>(n) * d.spacing * d.spacing * d.spacing;
-        const double mass = ratio * config_.rest_density * volume;
-        const double ms = mass / static_cast<double>(n);  // mass per sample for the inertia sum
-        double I[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-        for (const auto& r : body.local) {
-            const double r2 = double(r.x) * r.x + double(r.y) * r.y + double(r.z) * r.z;
-            const double v[3] = {r.x, r.y, r.z};
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j) I[3 * i + j] += ms * ((i == j ? r2 : 0.0) - v[i] * v[j]);
-        }
-        const double self = ms * double(d.spacing) * d.spacing / 6.0 * static_cast<double>(n);  // each sample is a small cube
-        for (int i = 0; i < 3; ++i) I[4 * i] += self;
-        for (int i = 0; i < 9; ++i) body.inertia.m[i] = static_cast<float>(I[i]);
-        if (!mat_inverse(body.inertia, body.inv_inertia)) return false;
-
-        FluidBodyState st;
-        st.px = d.position.x; st.py = d.position.y; st.pz = d.position.z;
-        st.vx = d.velocity.x; st.vy = d.velocity.y; st.vz = d.velocity.z;
-        st.wx = d.omega.x; st.wy = d.omega.y; st.wz = d.omega.z;
-        if (qn > 0.0f) { st.qx = d.qx / qn; st.qy = d.qy / qn; st.qz = d.qz / qn; st.qw = d.qw / qn; }
-        st.mass = static_cast<float>(mass);
-        st.first = static_cast<std::uint32_t>(particles_.size());
-        st.count = static_cast<std::uint32_t>(n);
+        body.local = std::move(built.local);
+        for (int i = 0; i < 9; ++i) { body.inertia.m[i] = built.inertia[i]; body.inv_inertia.m[i] = built.inv_inertia[i]; }
+        const FluidBodyState st = built.state;
+        const std::size_t n = body.local.size();
 
         if (body_of_.size() != particles_.size()) body_of_.assign(particles_.size(), kNoBody);
         const auto index = static_cast<std::uint32_t>(bodies_.size());

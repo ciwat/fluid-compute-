@@ -4,6 +4,7 @@
 #include "fluid_sph_solver.h"
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 struct FluidDerived {
     float mass = 1.0f;
@@ -52,3 +53,18 @@ std::uint32_t fluid_table_size(std::size_t n);
 // an axis, taking the shorter rotation (angle in [0, 180]). The identity maps to
 // angle 0 about (0, 0, 1), matching Jitter's default. out = {angle, x, y, z}.
 void fluid_quaternion_to_angle_axis(float qx, float qy, float qz, float qw, float out[4]);
+
+// Rigid-body setup shared by every backend: validates the description, recentres the
+// samples on their centroid, computes mass and inertia (body frame) and the initial
+// state. `first` is the index the body's first sample will get. False on invalid input.
+struct FluidBodyBuild {
+    std::vector<FluidVec3> local;  // samples about the centre of mass, body frame
+    float inertia[9] = {};         // row-major, body frame
+    float inv_inertia[9] = {};
+    FluidBodyState state;
+};
+bool fluid_build_body(const FluidBodyDesc& desc, float rest_density, std::size_t first, FluidBodyBuild& out);
+
+// World position and velocity of one body sample (density and pressure untouched).
+// The HLSL kernel CSBodySamples repeats this math.
+void fluid_place_body_sample(const FluidBodyState& st, const FluidVec3& local, FluidParticle& p);

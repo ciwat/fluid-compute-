@@ -235,6 +235,80 @@ static void test_particle_system_switching() {
     }
 }
 
+static FluidBodyDesc body_sphere(float r, float spacing, float x, float y, float z, float ratio) {
+    FluidBodyDesc d; d.spacing = spacing; d.density_ratio = ratio; d.position = {x, y, z};
+    const long n = std::max(1L, std::lround(2 * r / spacing));
+    for (long k = 0; k < n; ++k) for (long j = 0; j < n; ++j) for (long i = 0; i < n; ++i) {
+        const float sx = (i - 0.5f * (n - 1)) * spacing, sy = (j - 0.5f * (n - 1)) * spacing, sz = (k - 0.5f * (n - 1)) * spacing;
+        if (sx * sx + sy * sy + sz * sz <= r * r * 1.0001f) d.samples.push_back({sx, sy, sz});
+    }
+    return d;
+}
+
+// Rigid bodies on the D3D11 backend: same results as the CPU solver early on, and the
+// physics (sinking, floating, staying in the box) afterwards.
+static void test_bodies() {
+    std::printf("rigid bodies on the GPU\n");
+    FluidSPHConfig cfg; cfg.threads = 1;
+    cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f; cfg.viscosity = 100.0f;
+    const auto init = lattice(12, cfg.particle_spacing, -0.89f);
+    const auto heavy = body_sphere(0.18f, cfg.particle_spacing, -0.35f, 0.62f, 0.0f, 3.0f);
+    const auto light = body_sphere(0.18f, cfg.particle_spacing, 0.35f, 0.62f, 0.1f, 0.3f);
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    auto gpu = make_gpu(cfg);
+    gpu->set_particles(init);
+    CHECK(cpu->add_body(heavy) && cpu->add_body(light), "cpu add_body failed");
+    CHECK(gpu->add_body(heavy) && gpu->add_body(light), "gpu add_body failed: %s", gpu->last_error());
+    CHECK(gpu->bodies().size() == 2 && gpu->body_particle_count() == cpu->body_particle_count() &&
+              gpu->particles().size() == cpu->particles().size(), "body bookkeeping differs from the CPU solver");
+    std::vector<FluidVec3> pos;
+    for (int f = 0; f < 24; ++f) { cpu->step(1.0f / 120.0f); gpu->step(1.0f / 120.0f); gpu->download_positions(pos); }
+    double worst = 0.0;
+    for (int b = 0; b < 2; ++b) {
+        const float* x = &cpu->bodies()[b].px; const float* y = &gpu->bodies()[b].px;
+        for (int k = 0; k < 13; ++k) worst = std::max(worst, (double)std::abs(x[k] - y[k]));
+    }
+    std::printf("  after 0.2 s: worst body state difference %.2e\n", worst);
+    CHECK(worst < 2.0e-3, "GPU bodies diverged from the CPU solver by %.2e", worst);
+    for (int f = 0; f < 156; ++f) { gpu->step(1.0f / 120.0f); gpu->download_positions(pos); }
+    const FluidBodyState h = gpu->bodies()[0], l = gpu->bodies()[1];
+    std::printf("  after 1.5 s: heavy y %.3f, light y %.3f, %s\n", h.py, l.py, gpu->last_error());
+    CHECK(h.py < l.py - 0.2f && h.py < -0.4f, "heavy should sink below light (%.3f vs %.3f)", h.py, l.py);
+    CHECK(std::isfinite(h.py + l.py) && gpu->last_error()[0] == '\0', "GPU body run failed");
+    gpu->clear_bodies();
+    CHECK(gpu->bodies().empty() && gpu->particles().size() == init.size() && gpu->body_particle_count() == 0,
+          "clear_bodies must restore the fluid on the GPU");
+}
+
+static void test_particle_system_bodies_switching() {
+    std::printf("ParticleSystem backend switching with bodies\n");
+    ParticleSystem ps(3000);
+    ps.gpu_options() = g_options;
+    ps.set_shape_count(2);
+    CHECK(ps.add_body_sphere(0.24f, 0.0f, 1.0f, 0.0f, 2.0f, 1), "body on the CPU");
+    for (int i = 0; i < 5; ++i) ps.step(1.0f / 120.0f);
+    const FluidBodyState before = ps.bodies()[0];
+    std::string err;
+    CHECK(ps.set_backend(FluidBackend::GpuD3D11, &err), "switch to GPU with a body failed: %s", err.c_str());
+    CHECK(ps.body_count() == 1 && ps.positions().size() == 3000, "the body must move with the switch");
+    if (ps.body_count() == 1) {
+        const FluidBodyState after = ps.bodies()[0];
+        const double moved = std::abs(after.px - before.px) + std::abs(after.py - before.py) + std::abs(after.vy - before.vy) +
+                             std::abs(after.qw - before.qw);
+        CHECK(moved < 1.0e-5, "body state changed across the switch (%.2e)", moved);
+    }
+    for (int i = 0; i < 10; ++i) ps.step(1.0f / 120.0f);
+    CHECK(ps.take_error().empty(), "unexpected GPU error");
+    CHECK(ps.add_body_sphere(0.2f, 0.6f, 1.0f, 0.0f, 0.5f, 1) && ps.body_count() == 2, "adding a body on the GPU");
+    for (int i = 0; i < 10; ++i) ps.step(1.0f / 120.0f);
+    std::vector<InstanceGroup> groups;
+    ps.build_instances(groups);
+    CHECK(groups.size() == 2 && groups[1].count() == 2, "two body instances expected, got %zu", groups.size() > 1 ? groups[1].count() : 0);
+    CHECK(ps.set_backend(FluidBackend::Cpu, &err), "switch back to CPU with bodies failed: %s", err.c_str());
+    CHECK(ps.body_count() == 2 && ps.positions().size() == 3000, "bodies must come back to the CPU");
+}
+
 int main(int argc, char** argv) {
     g_options.use_warp = true;
     for (int i = 1; i < argc; ++i)
@@ -247,6 +321,8 @@ int main(int argc, char** argv) {
     test_spin_and_instances();
     test_nan_and_bounds();
     test_particle_system_switching();
+    test_bodies();
+    test_particle_system_bodies_switching();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall GPU tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }
