@@ -263,6 +263,9 @@ pat = {"patcher": {"fileversion": 1,
     "classnamespace": "box", "rect": [60.0, 60.0, 1480.0, 830.0], "boxes": g.boxes, "lines": g.lines}}
 
 if __name__ == "__main__":
+    from patch_fixes import explicit_multiple, quiet_status
+    explicit_multiple(pat["patcher"])
+    quiet_status(pat["patcher"])
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for n, t in files.items():
         open(os.path.join(root, "examples", "shaders", n), "w", newline="\n").write(t)

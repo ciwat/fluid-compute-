@@ -8,6 +8,7 @@ that could not be verified without Max; flip RECT below and re-run if the debug
 view comes out black.
 """
 import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 RECT = True   # captured textures sampled as sampler2DRect (pixel coords)
 
@@ -245,6 +246,9 @@ pat = {"patcher": {"fileversion": 1,
     "classnamespace": "box", "rect": [80.0, 80.0, 1140.0, 760.0], "boxes": boxes, "lines": lines}}
 
 if __name__ == "__main__":
+    from patch_fixes import explicit_multiple, quiet_status
+    explicit_multiple(pat["patcher"])
+    quiet_status(pat["patcher"])
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     os.makedirs(os.path.join(root, "examples", "shaders"), exist_ok=True)
     for n, t in files.items():

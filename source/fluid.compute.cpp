@@ -1,5 +1,6 @@
 #include "ext.h"
 #include "ext_obex.h"
+#include "ext_systhread.h"
 #include "jit.common.h"
 #include "particle_system.h"
 
@@ -543,36 +544,55 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     return x;
 }
 
+// The solver and its D3D11 context are single-threaded, but Max may deliver a
+// message on the scheduler thread (Overdrive: metro, delay, MIDI) while the main
+// thread is stepping. Every message therefore enters here and runs on the main
+// thread; the typed handler is registered under the same name with a "_" prefix.
+static void fluid_compute_entry(t_fluid_compute* x, t_symbol* s, long argc, t_atom* argv) {
+    if (!x || !s) return;
+    if (!systhread_ismainthread()) {
+        defer_low(x, (method)fluid_compute_entry, s, static_cast<short>(argc), argv);
+        return;
+    }
+    object_method_typed(x, gensym((std::string("_") + s->s_name).c_str()), argc, argv, nullptr);
+}
+
+template <typename... Types>
+static void fluid_compute_add(t_class* c, method handler, const char* name, Types... types) {
+    class_addmethod(c, (method)fluid_compute_entry, name, A_GIMME, 0);
+    class_addmethod(c, handler, (std::string("_") + name).c_str(), types...);
+}
+
 C74_EXPORT void ext_main(void*) {
     t_class* c = class_new("fluid.compute",
         (method)fluid_compute_new, (method)fluid_compute_free,
         (long)sizeof(t_fluid_compute), nullptr, A_GIMME, 0);
 
     class_addmethod(c, (method)fluid_compute_assist, "assist", A_CANT, 0);
-    class_addmethod(c, (method)fluid_compute_bang, "bang", 0);
-    class_addmethod(c, (method)fluid_compute_step, "step", 0);
-    class_addmethod(c, (method)fluid_compute_reset, "reset", 0);
-    class_addmethod(c, (method)fluid_compute_init, "init", A_LONG, 0);
-    class_addmethod(c, (method)fluid_compute_matrix, "matrix", A_SYM, 0);
-    class_addmethod(c, (method)fluid_compute_dt, "dt", A_FLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_gravity, "gravity", A_FLOAT, A_FLOAT, A_FLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_bounds, "bounds", A_FLOAT, A_FLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_tilt, "tilt", A_FLOAT, A_FLOAT, A_DEFFLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_body, "body", A_GIMME, 0);
-    class_addmethod(c, (method)fluid_compute_clearbodies, "clearbodies", 0);
-    class_addmethod(c, (method)fluid_compute_grid, "grid", A_LONG, 0);
-    class_addmethod(c, (method)fluid_compute_gridrange, "gridrange", A_FLOAT, A_FLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_gridsize, "gridsize", A_LONG, A_LONG, A_LONG, 0);
-    class_addmethod(c, (method)fluid_compute_param, "param", A_SYM, A_FLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_backend, "backend", A_SYM, 0);
-    class_addmethod(c, (method)fluid_compute_instances, "instances", A_LONG, 0);
-    class_addmethod(c, (method)fluid_compute_objects, "objects", A_LONG, 0);
-    class_addmethod(c, (method)fluid_compute_shapes, "shapes", A_LONG, 0);
-    class_addmethod(c, (method)fluid_compute_assignshape, "assignshape", A_LONG, A_LONG, 0);
-    class_addmethod(c, (method)fluid_compute_shape_scale, "shape_scale", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_shape_offset, "shape_offset", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
-    class_addmethod(c, (method)fluid_compute_emit, "emit", 0);
-    class_addmethod(c, (method)fluid_compute_info, "info", 0);
+    fluid_compute_add(c, (method)fluid_compute_bang, "bang", 0);
+    fluid_compute_add(c, (method)fluid_compute_step, "step", 0);
+    fluid_compute_add(c, (method)fluid_compute_reset, "reset", 0);
+    fluid_compute_add(c, (method)fluid_compute_init, "init", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_matrix, "matrix", A_SYM, 0);
+    fluid_compute_add(c, (method)fluid_compute_dt, "dt", A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_gravity, "gravity", A_FLOAT, A_FLOAT, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_bounds, "bounds", A_FLOAT, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_tilt, "tilt", A_FLOAT, A_FLOAT, A_DEFFLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_body, "body", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_clearbodies, "clearbodies", 0);
+    fluid_compute_add(c, (method)fluid_compute_grid, "grid", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_gridrange, "gridrange", A_FLOAT, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_gridsize, "gridsize", A_LONG, A_LONG, A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_param, "param", A_SYM, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_backend, "backend", A_SYM, 0);
+    fluid_compute_add(c, (method)fluid_compute_instances, "instances", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_objects, "objects", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_shapes, "shapes", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_assignshape, "assignshape", A_LONG, A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_shape_scale, "shape_scale", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_shape_offset, "shape_offset", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_emit, "emit", 0);
+    fluid_compute_add(c, (method)fluid_compute_info, "info", 0);
     class_register(CLASS_BOX, c);
     fluid_compute_class = c;
 }

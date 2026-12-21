@@ -215,3 +215,10 @@ A GitHub Actions workflow runs the portable tests on Ubuntu (also checking the g
 5. Boundary particles and better free-surface handling.
 6. Rigid bodies: done on both backends. Still open: bodies that rest and roll properly on the floor, and body-body collisions (bodies only meet through the fluid between them).
 7. Surface mesh: if `jit.gl.isosurf` cannot take the density field, mesh it in the external (marching tetrahedra into a `jit.gl.mesh` matrix) or move to the screen-space fluid kernel from the design brief.
+
+## Instancing check and threading
+
+`examples/instancing_test.maxpat` draws three static cones (or ducks) through `jit.gl.multiple` with no
+fluid involved. Instance matrices go to its left inlet as `position_matrix`, `rotate_matrix` and
+`scale_matrix` messages (`tools/patch_fixes.py`); it has only two inlets unless its second argument says
+otherwise. `fluid.compute` runs every message on Max's main thread, because the solver is single-threaded.

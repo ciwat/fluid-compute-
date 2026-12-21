@@ -965,6 +965,136 @@
      "outlettype": [],
      "text": "Doc: README 'Screen-space fluid'. Not run in Max; see the checklist there if the surface is black, flat or inverted."
     }
+   },
+   {
+    "box": {
+     "id": "xr0",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1490,
+      20,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp0",
+     "maxclass": "newobj",
+     "text": "prepend position_matrix",
+     "patching_rect": [
+      1600,
+      20,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xr1",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1490,
+      46,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp1",
+     "maxclass": "newobj",
+     "text": "prepend rotate_matrix",
+     "patching_rect": [
+      1600,
+      46,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xr2",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1490,
+      72,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp2",
+     "maxclass": "newobj",
+     "text": "prepend scale_matrix",
+     "patching_rect": [
+      1600,
+      72,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "quiet0",
+     "maxclass": "newobj",
+     "text": "route emitted",
+     "patching_rect": [
+      2050,
+      20,
+      90,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
    }
   ],
   "lines": [
@@ -1049,54 +1179,6 @@
      "destination": [
       "meshT",
       0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      5
-     ],
-     "destination": [
-      "prt",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      1
-     ],
-     "destination": [
-      "mult",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      2
-     ],
-     "destination": [
-      "mult",
-      1
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      3
-     ],
-     "destination": [
-      "mult",
-      2
      ]
     }
    },
@@ -1504,6 +1586,138 @@
      ],
      "destination": [
       "camT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      1
+     ],
+     "destination": [
+      "xr0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr0",
+      0
+     ],
+     "destination": [
+      "xp0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp0",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      2
+     ],
+     "destination": [
+      "xr1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr1",
+      0
+     ],
+     "destination": [
+      "xp1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp1",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      3
+     ],
+     "destination": [
+      "xr2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr2",
+      0
+     ],
+     "destination": [
+      "xp2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp2",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      5
+     ],
+     "destination": [
+      "quiet0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "quiet0",
+      1
+     ],
+     "destination": [
+      "prt",
       0
      ]
     }

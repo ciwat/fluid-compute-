@@ -974,6 +974,247 @@
      ],
      "text": "jit.gl.gridshape fluid_world @name body @shape sphere @dim 24 24 @automatic 0 @color 1. 0.5 0.1 1. @lighting_enable 1"
     }
+   },
+   {
+    "box": {
+     "id": "xr0",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1230,
+      20,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp0",
+     "maxclass": "newobj",
+     "text": "prepend position_matrix",
+     "patching_rect": [
+      1340,
+      20,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xr1",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1230,
+      46,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp1",
+     "maxclass": "newobj",
+     "text": "prepend position_matrix",
+     "patching_rect": [
+      1340,
+      46,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xr2",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1230,
+      72,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp2",
+     "maxclass": "newobj",
+     "text": "prepend rotate_matrix",
+     "patching_rect": [
+      1340,
+      72,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xr3",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1230,
+      98,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp3",
+     "maxclass": "newobj",
+     "text": "prepend rotate_matrix",
+     "patching_rect": [
+      1340,
+      98,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xr4",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1230,
+      124,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp4",
+     "maxclass": "newobj",
+     "text": "prepend scale_matrix",
+     "patching_rect": [
+      1340,
+      124,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xr5",
+     "maxclass": "newobj",
+     "text": "route jit_matrix",
+     "patching_rect": [
+      1230,
+      150,
+      100,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "xp5",
+     "maxclass": "newobj",
+     "text": "prepend scale_matrix",
+     "patching_rect": [
+      1340,
+      150,
+      140,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "quiet0",
+     "maxclass": "newobj",
+     "text": "route emitted",
+     "patching_rect": [
+      1790,
+      20,
+      90,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ]
+    }
    }
   ],
   "lines": [
@@ -1093,18 +1334,6 @@
      ],
      "destination": [
       "mesh",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      5
-     ],
-     "destination": [
-      "prt",
       0
      ]
     }
@@ -1304,60 +1533,12 @@
    {
     "patchline": {
      "source": [
-      "r-pos",
-      0
-     ],
-     "destination": [
-      "mult",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "r-pos",
-      1
-     ],
-     "destination": [
-      "mult2",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
       "fc",
       2
      ],
      "destination": [
       "r-rot",
       0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "r-rot",
-      0
-     ],
-     "destination": [
-      "mult",
-      1
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "r-rot",
-      1
-     ],
-     "destination": [
-      "mult2",
-      1
      ]
     }
    },
@@ -1370,30 +1551,6 @@
      "destination": [
       "r-scl",
       0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "r-scl",
-      0
-     ],
-     "destination": [
-      "mult",
-      2
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "r-scl",
-      1
-     ],
-     "destination": [
-      "mult2",
-      2
      ]
     }
    },
@@ -1441,6 +1598,246 @@
      ],
      "destination": [
       "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-pos",
+      0
+     ],
+     "destination": [
+      "xr0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr0",
+      0
+     ],
+     "destination": [
+      "xp0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp0",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-pos",
+      1
+     ],
+     "destination": [
+      "xr1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr1",
+      0
+     ],
+     "destination": [
+      "xp1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp1",
+      0
+     ],
+     "destination": [
+      "mult2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-rot",
+      0
+     ],
+     "destination": [
+      "xr2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr2",
+      0
+     ],
+     "destination": [
+      "xp2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp2",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-rot",
+      1
+     ],
+     "destination": [
+      "xr3",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr3",
+      0
+     ],
+     "destination": [
+      "xp3",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp3",
+      0
+     ],
+     "destination": [
+      "mult2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-scl",
+      0
+     ],
+     "destination": [
+      "xr4",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr4",
+      0
+     ],
+     "destination": [
+      "xp4",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp4",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-scl",
+      1
+     ],
+     "destination": [
+      "xr5",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xr5",
+      0
+     ],
+     "destination": [
+      "xp5",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "xp5",
+      0
+     ],
+     "destination": [
+      "mult2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      5
+     ],
+     "destination": [
+      "quiet0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "quiet0",
+      1
+     ],
+     "destination": [
+      "prt",
       0
      ]
     }

@@ -174,7 +174,10 @@ for i, (label, first, follow) in enumerate(scenes):
         msg(f"sc{i}-f{k}", text, [490, y + 26 * (k + 1), 640, 22])
         wire(f"sc{i}-t", k + 1, f"sc{i}-d{k}", 0)
         wire("stopr", 0, f"sc{i}-d{k}", 0)
-        wire(f"sc{i}-d{k}", 0, f"sc{i}-f{k}", 0)
+        # delay fires on the scheduler thread; hand the message to the main thread
+        obj(f"sc{i}-q{k}", "deferlow", [1140 + 90 * k, y + 26, 60, 22], 1, 1, [""])
+        wire(f"sc{i}-d{k}", 0, f"sc{i}-q{k}", 0)
+        wire(f"sc{i}-q{k}", 0, f"sc{i}-f{k}", 0)
         wire(f"sc{i}-f{k}", 0, "fc", 0)
     y += 30 + 26 * len(follow)
 com("ro-l", "readout (status goes to the Max window as 'fluid ...')", [20, y + 5, 400, 20])
@@ -188,6 +191,9 @@ pat = {"patcher": {"fileversion": 1,
     "classnamespace": "box", "rect": [40.0, 40.0, 1500.0, 900.0], "boxes": g.boxes, "lines": g.lines}}
 
 if __name__ == "__main__":
+    from patch_fixes import explicit_multiple, quiet_status
+    explicit_multiple(pat["patcher"])
+    quiet_status(pat["patcher"])
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "examples", "fluid_scene_tester.maxpat"), "w") as f:
         json.dump(pat, f, indent=1); f.write("\n")
