@@ -28,6 +28,9 @@ struct InstanceOutputs {
     std::vector<InstanceGroup> groups;
     std::vector<OwnedMatrix> pos, rot, scl;  // indexed by shape
     std::set<std::string> warned;            // console messages already shown
+    OwnedMatrix grid;                        // density field for jit.gl.isosurf
+    long grid_dims[3] = {0, 0, 0};           // dimensions the grid matrix currently has
+    std::vector<float> grid_values;
 };
 
 typedef struct _fluid_compute {
@@ -38,9 +41,12 @@ typedef struct _fluid_compute {
     void* inst_pos_out;    // instance positions   -> jit.gl.multiple @glparams position rotate scale
     void* inst_rot_out;    // instance rotations (angle in degrees + axis)
     void* inst_scl_out;    // instance scales
+    void* grid_out;        // density field as a 3D float32 matrix, for jit.gl.isosurf
     void* status_out;
     t_symbol* matrix_name;
     long instances_on;
+    long grid_on;
+    long grid_dim[3];
     float dt;
 } t_fluid_compute;
 
@@ -103,6 +109,69 @@ static bool fluid_compute_fill_owned(t_fluid_compute* x, OwnedMatrix& m, long pl
     }
     jit_object_method(m.matrix, _jit_sym_lock, saved_lock);
     return ok;
+}
+
+// The grid is a 3D, one-plane float32 matrix, created on first use and resized when its
+// dimensions change. Cell (x, y, z) takes values[x + nx * (y + ny * z)].
+static bool fluid_compute_fill_grid(t_fluid_compute* x, const long dims[3], const std::vector<float>& values) {
+    InstanceOutputs& io = *x->inst;
+    OwnedMatrix& m = io.grid;
+    t_jit_matrix_info info;
+    if (!m.matrix || io.grid_dims[0] != dims[0] || io.grid_dims[1] != dims[1] || io.grid_dims[2] != dims[2]) {
+        jit_matrix_info_default(&info);
+        info.type = _jit_sym_float32;
+        info.planecount = 1;
+        info.dimcount = 3;
+        for (int a = 0; a < 3; ++a) info.dim[a] = dims[a];
+        if (!m.matrix) {
+            void* created = jit_object_new(_jit_sym_jit_matrix, &info);
+            if (!created) {
+                fluid_compute_error_once(x, "fluid.compute: could not create the density grid matrix");
+                return false;
+            }
+            m.name = jit_symbol_unique();
+            m.matrix = jit_object_register(created, m.name);
+        } else {
+            jit_object_method(m.matrix, _jit_sym_setinfo, &info);
+        }
+        for (int a = 0; a < 3; ++a) io.grid_dims[a] = dims[a];
+    }
+    const long saved_lock = (long)(t_ptr_int)jit_object_method(m.matrix, _jit_sym_lock, 1);
+    char* data = nullptr;
+    jit_object_method(m.matrix, _jit_sym_getinfo, &info);
+    jit_object_method(m.matrix, _jit_sym_getdata, &data);
+    const bool ok = data && info.dimcount == 3 && info.planecount == 1 && info.dim[0] == dims[0] &&
+                    info.dim[1] == dims[1] && info.dim[2] == dims[2] &&
+                    values.size() == static_cast<std::size_t>(dims[0]) * dims[1] * dims[2];
+    if (ok) {
+        for (long z = 0; z < dims[2]; ++z)
+            for (long y = 0; y < dims[1]; ++y) {
+                char* row = data + z * info.dimstride[2] + y * info.dimstride[1];
+                const float* src = values.data() + static_cast<std::size_t>(dims[0]) * (y + static_cast<std::size_t>(dims[1]) * z);
+                if (info.dimstride[0] == static_cast<long>(sizeof(float))) {
+                    std::memcpy(row, src, sizeof(float) * dims[0]);
+                } else {
+                    for (long i = 0; i < dims[0]; ++i) std::memcpy(row + i * info.dimstride[0], src + i, sizeof(float));
+                }
+            }
+    } else {
+        fluid_compute_error_once(x, "fluid.compute: density grid matrix has unexpected layout");
+    }
+    jit_object_method(m.matrix, _jit_sym_lock, saved_lock);
+    return ok;
+}
+
+static void fluid_compute_emit_grid(t_fluid_compute* x) {
+    if (!x->grid_on || !x->inst) return;
+    if (!x->system->build_density_grid(x->grid_dim[0], x->grid_dim[1], x->grid_dim[2], x->inst->grid_values)) {
+        fluid_compute_error_once(x, "fluid.compute: invalid gridsize %ld %ld %ld (each 2 to 256)",
+                                 x->grid_dim[0], x->grid_dim[1], x->grid_dim[2]);
+        return;
+    }
+    if (!fluid_compute_fill_grid(x, x->grid_dim, x->inst->grid_values)) return;
+    t_atom a;
+    atom_setsym(&a, x->inst->grid.name);
+    outlet_anything(x->grid_out, gensym("jit_matrix"), 1, &a);
 }
 
 static void fluid_compute_free_owned(std::vector<OwnedMatrix>& v, std::size_t keep) {
@@ -199,7 +268,8 @@ static bool fluid_compute_write_matrix(t_fluid_compute* x) {
 
 static void fluid_compute_emit(t_fluid_compute* x) {
     if (!x || !x->system) return;
-    fluid_compute_emit_instances(x);  // right to left: instance outlets before the leftmost matrix outlet
+    fluid_compute_emit_grid(x);       // right to left: grid, then instances, then the leftmost matrix outlet
+    fluid_compute_emit_instances(x);
     if (fluid_compute_write_matrix(x)) {
         t_atom count_atom;
         atom_setlong(&count_atom, static_cast<t_atom_long>(x->system->count()));
@@ -258,6 +328,11 @@ static void fluid_compute_dt(t_fluid_compute* x, double value) {
 static void fluid_compute_gravity(t_fluid_compute* x, double gx, double gy, double gz) {
     if (x && x->system)
         x->system->set_gravity(static_cast<float>(gx), static_cast<float>(gy), static_cast<float>(gz));
+}
+// tilt roll pitch [g]: rotates gravity as if the container were turned (degrees).
+static void fluid_compute_tilt(t_fluid_compute* x, double roll, double pitch, double g) {
+    if (x && x->system)
+        x->system->set_tilt(static_cast<float>(roll), static_cast<float>(pitch), static_cast<float>(g));
 }
 static void fluid_compute_bounds(t_fluid_compute* x, double lo, double hi) {
     if (x && x->system)
@@ -331,6 +406,26 @@ static void fluid_compute_shape_offset(t_fluid_compute* x, t_atom_long shape, do
         object_error((t_object*)x, "fluid.compute: shape_offset needs a shape from 0 to 63");
 }
 
+static void fluid_compute_grid(t_fluid_compute* x, t_atom_long on) {
+    if (x) x->grid_on = on ? 1 : 0;
+}
+
+static void fluid_compute_gridrange(t_fluid_compute* x, double lo, double hi) {
+    if (x && x->system) x->system->set_grid_range(static_cast<float>(lo), static_cast<float>(hi));
+}
+
+static void fluid_compute_gridsize(t_fluid_compute* x, t_atom_long nx, t_atom_long ny, t_atom_long nz) {
+    if (!x) return;
+    const t_atom_long v[3] = {nx, ny, nz};
+    for (t_atom_long d : v) {
+        if (d < kFluidGridMinDim || d > kFluidGridMaxDim) {
+            object_error((t_object*)x, "fluid.compute: gridsize needs three sizes from %d to %d", kFluidGridMinDim, kFluidGridMaxDim);
+            return;
+        }
+    }
+    for (int a = 0; a < 3; ++a) x->grid_dim[a] = static_cast<long>(v[a]);
+}
+
 static void fluid_compute_info(t_fluid_compute* x) {
     if (!x || !x->system) return;
     const FluidStepStats& st = x->system->stats();
@@ -348,11 +443,15 @@ static void fluid_compute_info(t_fluid_compute* x) {
     fluid_compute_status_float(x, "max_speed", st.max_speed);
     fluid_compute_status_float(x, "density_ratio", st.mean_density_ratio);
     fluid_compute_status_float(x, "step_ms", st.step_ms);
+    t_atom g[4];
+    atom_setlong(g, x->grid_on);
+    for (int a = 0; a < 3; ++a) atom_setlong(g + 1 + a, x->grid_dim[a]);
+    fluid_compute_status(x, "grid", 4, g);
 }
 static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, char* s) {
     if (m == ASSIST_INLET) {
         snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, instances, "
-                         "objects, shapes, assignshape, shape_scale, shape_offset, emit, info");
+                         "objects, shapes, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, emit, info");
         return;
     }
     switch (a) {
@@ -360,6 +459,7 @@ static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, 
         case 1: snprintf(s, 256, "instance position (shape index first when shapes > 1)"); break;
         case 2: snprintf(s, 256, "instance rotate: degrees + axis (shape index first when shapes > 1)"); break;
         case 3: snprintf(s, 256, "instance scale (shape index first when shapes > 1)"); break;
+        case 4: snprintf(s, 256, "jit_matrix: density field for jit.gl.isosurf (grid 1)"); break;
         default: snprintf(s, 256, "status messages"); break;
     }
 }
@@ -367,6 +467,7 @@ static void fluid_compute_free(t_fluid_compute* x) {
     if (!x) return;
     if (x->inst) {
         for (auto* v : {&x->inst->pos, &x->inst->rot, &x->inst->scl}) fluid_compute_free_owned(*v, 0);
+        if (x->inst->grid.matrix) jit_object_free(x->inst->grid.matrix);
         delete x->inst;
         x->inst = nullptr;
     }
@@ -381,6 +482,8 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     x->inst = nullptr;
     x->matrix_name = gensym("fluid_positions");
     x->instances_on = 1;
+    x->grid_on = 0;
+    x->grid_dim[0] = x->grid_dim[1] = x->grid_dim[2] = 32;
     x->dt = 1.0f / 120.0f;
 
     long count = 10000;
@@ -397,6 +500,7 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
 
     // Max creates outlets right to left: status is rightmost, the particle matrix leftmost.
     x->status_out = outlet_new((t_object*)x, nullptr);
+    x->grid_out = outlet_new((t_object*)x, nullptr);
     x->inst_scl_out = outlet_new((t_object*)x, nullptr);
     x->inst_rot_out = outlet_new((t_object*)x, nullptr);
     x->inst_pos_out = outlet_new((t_object*)x, nullptr);
@@ -418,6 +522,10 @@ C74_EXPORT void ext_main(void*) {
     class_addmethod(c, (method)fluid_compute_dt, "dt", A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_gravity, "gravity", A_FLOAT, A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_bounds, "bounds", A_FLOAT, A_FLOAT, 0);
+    class_addmethod(c, (method)fluid_compute_tilt, "tilt", A_FLOAT, A_FLOAT, A_DEFFLOAT, 0);
+    class_addmethod(c, (method)fluid_compute_grid, "grid", A_LONG, 0);
+    class_addmethod(c, (method)fluid_compute_gridrange, "gridrange", A_FLOAT, A_FLOAT, 0);
+    class_addmethod(c, (method)fluid_compute_gridsize, "gridsize", A_LONG, A_LONG, A_LONG, 0);
     class_addmethod(c, (method)fluid_compute_param, "param", A_SYM, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_backend, "backend", A_SYM, 0);
     class_addmethod(c, (method)fluid_compute_instances, "instances", A_LONG, 0);

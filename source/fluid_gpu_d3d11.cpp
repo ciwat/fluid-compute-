@@ -59,7 +59,7 @@ struct FluidGpuParams {
 static_assert(sizeof(FluidGpuParams) == 96, "cbuffer layout mismatch");
 static_assert(sizeof(FluidParticle) == 32, "HLSL Particle layout mismatch");
 static_assert(sizeof(FluidVec3) == 3 * sizeof(float), "FluidVec3 must be tightly packed");
-static_assert(sizeof(FluidRenderState) == 48 && sizeof(FluidInstance) == 48, "HLSL RenderState/Instance layout mismatch");
+static_assert(sizeof(FluidRenderState) == 52 && sizeof(FluidInstance) == 48, "HLSL RenderState/Instance layout mismatch");
 
 std::string hr_string(HRESULT hr) {
     char buf[32];

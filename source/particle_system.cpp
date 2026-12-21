@@ -50,11 +50,12 @@ void ParticleSystem::reset() {
 void ParticleSystem::apply_object_layout(std::vector<FluidRenderState>& state) const {
     const std::size_t n = state.size();
     const std::size_t objects = std::min<std::size_t>(object_count_, n);
-    for (auto& s : state) { s.flags = kFluidFlagActive; s.shape = 0; }
+    for (auto& s : state) { s.flags = kFluidFlagActive; s.shape = 0; s.density_ratio = 1.0f; }
     for (std::size_t j = 0; j < objects; ++j) {
         const std::size_t i = j * n / objects;  // evenly spread, strictly increasing because objects <= n
         state[i].flags = kFluidFlagActive | kFluidFlagObject;
         state[i].shape = static_cast<std::uint32_t>(j % shape_count_);
+        state[i].density_ratio = object_density_;
     }
 }
 
@@ -185,6 +186,46 @@ void ParticleSystem::set_gravity(float x, float y, float z) {
     solver_->set_config(config);
 }
 
+void ParticleSystem::set_tilt(float roll_degrees, float pitch_degrees, float g) {
+    if (!std::isfinite(roll_degrees) || !std::isfinite(pitch_degrees)) return;
+    auto config = solver_->config();
+    if (!(g > 0.0f)) {
+        g = std::sqrt(config.gravity_x * config.gravity_x + config.gravity_y * config.gravity_y +
+                      config.gravity_z * config.gravity_z);
+    }
+    constexpr float kDeg = 0.017453292519943295f;
+    const float r = roll_degrees * kDeg, p = pitch_degrees * kDeg;
+    config.gravity_x = g * std::sin(r) * std::cos(p);
+    config.gravity_y = -g * std::cos(r) * std::cos(p);
+    config.gravity_z = g * std::sin(p);
+    solver_->set_config(config);
+}
+
+void ParticleSystem::set_object_density(float ratio) {
+    if (!std::isfinite(ratio)) return;
+    object_density_ = std::clamp(ratio, kFluidMinDensityRatio, kFluidMaxDensityRatio);
+    auto state = solver_->render_state();
+    for (auto& s : state)
+        if (s.flags & kFluidFlagObject) s.density_ratio = object_density_;
+    solver_->set_render_state(std::move(state));
+}
+
+void ParticleSystem::set_grid_range(float lo, float hi) {
+    if (!std::isfinite(lo) || !std::isfinite(hi)) return;
+    grid_lo_ = lo; grid_hi_ = hi;
+}
+
+bool ParticleSystem::build_density_grid(int nx, int ny, int nz, std::vector<float>& out) const {
+    FluidGridSpec spec;
+    spec.nx = nx; spec.ny = ny; spec.nz = nz;
+    const bool own = grid_hi_ > grid_lo_;
+    spec.lo = own ? grid_lo_ : config().bounds_min;
+    spec.hi = own ? grid_hi_ : config().bounds_max;
+    spec.spacing = config().particle_spacing;
+    spec.radius_factor = grid_radius_;
+    return fluid_density_grid(positions_.data(), positions_.size(), spec, out);
+}
+
 void ParticleSystem::set_bounds(float minimum, float maximum) {
     if (!(minimum < maximum)) return;
     auto config = solver_->config();
@@ -195,6 +236,8 @@ void ParticleSystem::set_bounds(float minimum, float maximum) {
 bool ParticleSystem::set_param(const std::string& name, float value) {
     if (!std::isfinite(value)) return false;
     if (name == "object_scale") { object_scale_ = std::max(value, 0.0f); return true; }
+    if (name == "object_density") { set_object_density(value); return true; }
+    if (name == "grid_radius") { if (value < 1.0f) return false; grid_radius_ = value; return true; }
     auto config = solver_->config();
     if      (name == "radius")       config.support_radius   = value;
     else if (name == "rest_density") config.rest_density     = value;

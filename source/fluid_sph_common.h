@@ -23,6 +23,9 @@ FluidDerived fluid_derive(const FluidSPHConfig& config);
 
 constexpr float kFluidMaxStepDt = 0.02f;
 constexpr float kFluidMaxSpin = 50.0f;  // rad/s safety clamp on object spin
+// Object density ratio is clamped to this range (the HLSL uses the same literals).
+constexpr float kFluidMinDensityRatio = 0.05f;
+constexpr float kFluidMaxDensityRatio = 20.0f;
 
 // Moves angular velocity toward `target` (rad/s) at `response` per second, clamps
 // it, and rotates the orientation by it over dt (exact axis-angle step).

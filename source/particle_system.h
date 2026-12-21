@@ -1,4 +1,5 @@
 #pragma once
+#include "fluid_density_grid.h"
 #include "fluid_gpu_d3d11.h"
 #include "fluid_sph_solver.h"
 #include <cstdint>
@@ -24,6 +25,10 @@ public:
     void reset();                       // re-lays the lattice using config.particle_spacing
     void step(float dt);
     void set_gravity(float x, float y, float z);
+    // Tilts gravity as if the container were rotated, keeping its magnitude.
+    // roll turns it toward +x, pitch toward +z (degrees); 0, 0 is straight down -y.
+    // `g` is the magnitude; pass a value <= 0 to keep the current one.
+    void set_tilt(float roll_degrees, float pitch_degrees, float g = 0.0f);
     void set_bounds(float minimum, float maximum);
 
     // Named scalar parameters (radius, rest_density, spacing, mass, sound_speed,
@@ -37,6 +42,10 @@ public:
     // per-particle assign_shape() choices.
     void set_object_count(std::uint32_t count);
     void set_shape_count(std::uint32_t shapes);
+    // Density of the objects relative to the fluid (1 = neutral, < 1 floats, > 1 sinks).
+    // Applies to every object particle, including ones created later.
+    void set_object_density(float ratio);
+    float object_density() const noexcept { return object_density_; }
     bool assign_shape(std::uint32_t particle, std::uint32_t shape);  // false if out of range
     // Per-shape mesh correction, applied when instances are built (not to physics):
     // scale multiplies each instance's scale; offset is a pivot shift in the
@@ -51,6 +60,14 @@ public:
     // (zero-scale) instance because Jitter matrices cannot have zero cells.
     void build_instances(std::vector<InstanceGroup>& groups);
 
+    // ---- surface field ----
+    // Splats the current particles into an nx*ny*nz scalar field covering the
+    // bounds cube (see fluid_density_grid.h): ~1 inside fluid, ~0.5 at the surface.
+    // Returns false if the size is invalid. `grid_radius` (param) is the kernel size in spacings.
+    bool build_density_grid(int nx, int ny, int nz, std::vector<float>& out) const;
+    // Cube the grid covers. lo >= hi (the default) means the simulation bounds.
+    void set_grid_range(float lo, float hi);
+
     // Switches solver, carrying particles over. On failure the current backend
     // stays active, *error says why, and false is returned.
     bool set_backend(FluidBackend backend, std::string* error = nullptr);
@@ -63,6 +80,7 @@ public:
     std::string take_error();
 
     FluidStateView state() const noexcept { return solver_->state(); }
+    const std::vector<FluidRenderState>& render_state() const noexcept { return solver_->render_state(); }
 
     std::uint32_t count() const noexcept;
     const std::vector<FluidVec3>& positions() const noexcept;
@@ -80,6 +98,9 @@ private:
     std::uint32_t object_count_ = 1000;
     std::uint32_t shape_count_ = 1;
     float object_scale_ = 1.0f;
+    float object_density_ = 1.0f;
+    float grid_radius_ = 2.0f;
+    float grid_lo_ = 0.0f, grid_hi_ = 0.0f;
     static constexpr std::uint32_t kMaxShapes = 64;
     FluidVec3 shape_scale_[kMaxShapes];
     FluidVec3 shape_offset_[kMaxShapes];

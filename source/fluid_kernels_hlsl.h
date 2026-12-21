@@ -41,11 +41,12 @@ struct Particle {
     float pressure;
 };
 
-// Per-particle render state, 48 bytes; must match FluidRenderState in C++.
+// Per-particle render state, 52 bytes; must match FluidRenderState in C++.
 struct RenderState {
     float qx, qy, qz, qw;
     float wx, wy, wz; uint flags;
     float sx, sy, sz; uint shape;
+    float densityRatio;
 };
 
 // Readback record, 48 bytes; must match FluidInstance in C++.
@@ -169,9 +170,14 @@ KERNEL(CSForce) {
     float ay = gGravY;
     float az = gGravZ;
     float rhoi = max(pi.density, 1.0e-6f);
-    float pi_term = pi.pressure / (rhoi * rhoi);
 )HLSL"
-    R"HLSL(    bool spin = (gSpinResponse > 0.0f) && ((gR[i].flags & 2u) != 0u);
+    R"HLSL(    float pi_term = pi.pressure / (rhoi * rhoi);
+    bool isObject = (gR[i].flags & 2u) != 0u;
+    bool spin = (gSpinResponse > 0.0f) && isObject;
+    // Buoyancy: an object of density ratio r feels the pressure force over its own
+    // density, so its pressure acceleration is scaled by 1/r (gravity is unscaled).
+    float pmul = 1.0f;
+    if (isObject) pmul = 1.0f / clamp(gR[i].densityRatio, 0.05f, 20.0f);
     float curlx = 0.0f;
     float curly = 0.0f;
     float curlz = 0.0f;
@@ -203,7 +209,7 @@ KERNEL(CSForce) {
                                 float d = sqrt(r2);
                                 float rhoj = max(pj.density, 1.0e-6f);
                                 float grad = gSpiky * (gH - d) * (gH - d) / d;
-                                float pscale = -gMass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad;
+                                float pscale = -gMass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad * pmul;
                                 ax += pscale * rx; ay += pscale * ry; az += pscale * rz;
                                 if (spin) {  // curl v = (1/rho) sum m (v_i - v_j) x grad W
                                     float gx = grad * rx;
@@ -294,7 +300,8 @@ KERNEL(CSPack) {
     inst.px = p.px; inst.py = p.py; inst.pz = p.pz;
     inst.qx = rs.qx; inst.qy = rs.qy; inst.qz = rs.qz; inst.qw = rs.qw;
     inst.sx = rs.sx; inst.sy = rs.sy; inst.sz = rs.sz;
-    inst.shape = rs.shape; inst.flags = rs.flags;
+)HLSL"
+    R"HLSL(    inst.shape = rs.shape; inst.flags = rs.flags;
     gInst[i] = inst;
 }
 )HLSL";

@@ -438,6 +438,199 @@ static void test_offset_follows_spin() {
     CHECK(worst < 1e-5, "offset disagrees with the reported angle/axis by %.2e", worst);
 }
 
+// 14. Tilt turns gravity like a rotated container and keeps its magnitude.
+static void test_tilt() {
+    std::printf("tilt\n");
+    ParticleSystem ps(1000);
+    ps.set_gravity(0.0f, -9.8f, 0.0f);
+    auto g = [&] { const auto& c = ps.config(); return FluidVec3{c.gravity_x, c.gravity_y, c.gravity_z}; };
+    ps.set_tilt(0.0f, 0.0f);
+    CHECK(std::abs(g().x) < 1e-5f && std::abs(g().y + 9.8f) < 1e-4f && std::abs(g().z) < 1e-5f, "0,0 should be straight down");
+    ps.set_tilt(90.0f, 0.0f);
+    CHECK(std::abs(g().x - 9.8f) < 1e-4f && std::abs(g().y) < 1e-4f, "roll 90 should point +x, got %.3f %.3f", g().x, g().y);
+    ps.set_tilt(0.0f, 90.0f);
+    CHECK(std::abs(g().z - 9.8f) < 1e-4f && std::abs(g().y) < 1e-4f, "pitch 90 should point +z");
+    float worst = 0.0f;
+    for (float r = -170.0f; r <= 170.0f; r += 17.0f)
+        for (float p = -80.0f; p <= 80.0f; p += 16.0f) {
+            ps.set_tilt(r, p);
+            const auto v = g();
+            worst = std::max(worst, std::abs(std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z) - 9.8f));
+        }
+    CHECK(worst < 1e-4f, "tilt changed |g| by %.2e", worst);
+    ps.set_tilt(30.0f, 0.0f, 20.0f);  // explicit magnitude
+    CHECK(std::abs(std::sqrt(g().x * g().x + g().y * g().y + g().z * g().z) - 20.0f) < 1e-3f, "explicit g not applied");
+    ps.set_tilt(std::nanf(""), 0.0f);  // ignored
+    CHECK(std::isfinite(g().x), "NaN tilt must be ignored");
+
+    // Sloshing: a settled block, then tilt toward +x; the centre of mass must move +x.
+    ParticleSystem tank(2744);  // 14^3
+    tank.set_object_count(0);
+    for (int f = 0; f < 60; ++f) tank.step(1.0f / 60.0f);
+    auto mean_x = [&] { double s = 0; for (const auto& p : tank.positions()) s += p.x; return s / tank.positions().size(); };
+    const double before = mean_x();
+    tank.set_tilt(45.0f, 0.0f);
+    for (int f = 0; f < 90; ++f) tank.step(1.0f / 60.0f);
+    const double after = mean_x();
+    std::printf("  centre of mass x %.3f -> %.3f after tilting 45 degrees\n", before, after);
+    CHECK(after > before + 0.2, "fluid did not slosh toward +x (%.3f -> %.3f)", before, after);
+}
+
+// 15. Object density ratio: lighter objects rise through the fluid, heavier ones sink,
+// neutral ones move with it. Runs the same settled state three times.
+static double buoyancy_drift(float ratio, double* fluid_drift) {
+    // A tank just wide enough for the block, so it settles instead of spreading out.
+    FluidSPHConfig cfg; cfg.threads = 1;
+    cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f;
+    auto settled = lattice(14, cfg.particle_spacing, -0.89f);
+    auto solver = make_cpu_fluid_solver(cfg);
+    solver->set_particles(settled);
+    for (int f = 0; f < 150; ++f) solver->step(1.0f / 60.0f);  // let the block come to rest
+    std::vector<FluidParticle> rest = solver->particles();
+    std::vector<FluidRenderState> rs(rest.size());
+    std::vector<std::size_t> objects;
+    for (std::size_t i = 0; i < rs.size(); ++i) {
+        const bool inner = std::abs(rest[i].px) < 0.3f && std::abs(rest[i].pz) < 0.3f && i % 5 == 0;
+        if (inner) { rs[i].flags = kFluidFlagActive | kFluidFlagObject; rs[i].density_ratio = ratio; objects.push_back(i); }
+    }
+    solver->set_render_state(rs);
+    for (int f = 0; f < 30; ++f) solver->step(1.0f / 60.0f);
+    double obj = 0.0, fl = 0.0; std::size_t nf = 0;
+    const auto& now = solver->particles();
+    std::vector<char> is_obj(rest.size(), 0);
+    for (auto i : objects) { obj += now[i].py - rest[i].py; is_obj[i] = 1; }
+    for (std::size_t i = 0; i < rest.size(); ++i) if (!is_obj[i]) { fl += now[i].py - rest[i].py; ++nf; }
+    if (fluid_drift) *fluid_drift = fl / nf;
+    return obj / objects.size();
+}
+
+static void test_buoyancy() {
+    std::printf("buoyancy\n");
+    double fluid_light = 0, fluid_neutral = 0, fluid_heavy = 0;
+    const double light = buoyancy_drift(0.2f, &fluid_light);
+    const double neutral = buoyancy_drift(1.0f, &fluid_neutral);
+    const double heavy = buoyancy_drift(5.0f, &fluid_heavy);
+    std::printf("  mean height change: light %.4f, neutral %.4f, heavy %.4f (fluid %.4f)\n", light, neutral, heavy, fluid_neutral);
+    CHECK(light > neutral + 0.2, "light objects should rise relative to neutral (%.4f vs %.4f)", light, neutral);
+    CHECK(heavy < neutral - 0.05, "heavy objects should sink relative to neutral (%.4f vs %.4f)", heavy, neutral);
+    (void)fluid_light; (void)fluid_heavy;
+    // Default ratio must not change behaviour: object flag with ratio 1 equals no object at all.
+    ParticleSystem a(2197), b(2197);
+    a.set_object_count(0); b.set_object_count(2197);
+    a.set_param("spin_response", 0.0f); b.set_param("spin_response", 0.0f);
+    for (int f = 0; f < 10; ++f) { a.step(1.0f / 60.0f); b.step(1.0f / 60.0f); }
+    double worst = 0.0;
+    for (std::size_t i = 0; i < a.positions().size(); ++i)
+        worst = std::max(worst, (double)std::abs(a.positions()[i].y - b.positions()[i].y));
+    CHECK(worst == 0.0, "ratio 1 objects differ from plain particles by %.2e", worst);
+    // API: ratio is clamped, applies to every object, and survives a layout change.
+    ParticleSystem ps(1000);
+    ps.set_object_count(10);
+    ps.set_param("object_density", 3.0f);
+    std::size_t counted = 0; bool all3 = true;
+    for (const auto& r : ps.render_state())
+        if (r.flags & kFluidFlagObject) { ++counted; all3 &= r.density_ratio == 3.0f; }
+    CHECK(counted == 10 && all3, "object density not applied to all %zu objects", counted);
+    ps.set_param("object_density", 1000.0f);
+    CHECK(ps.object_density() == kFluidMaxDensityRatio, "ratio not clamped (%.3f)", ps.object_density());
+}
+
+// 16. Density grid: the scalar field behind the isosurface.
+static void test_density_grid() {
+    std::printf("density grid\n");
+    const float s = 0.12f;
+    FluidGridSpec spec; spec.nx = spec.ny = spec.nz = 48; spec.lo = -1.5f; spec.hi = 1.5f; spec.spacing = s;
+    const float cell = (spec.hi - spec.lo) / spec.nx;
+    auto at = [&](const std::vector<float>& g, int x, int y, int z) { return g[x + spec.nx * (y + spec.ny * z)]; };
+    auto cell_of = [&](float v) { return static_cast<int>(std::floor((v - spec.lo) / cell)); };
+
+    // A block of 20^3 lattice particles reads ~1 inside.
+    std::vector<FluidVec3> block;
+    for (int k = 0; k < 20; ++k) for (int j = 0; j < 20; ++j) for (int i = 0; i < 20; ++i)
+        block.push_back({(i - 9.5f) * s, (j - 9.5f) * s, (k - 9.5f) * s});
+    std::vector<float> g;
+    CHECK(fluid_density_grid(block.data(), block.size(), spec, g) && g.size() == 48u * 48u * 48u, "grid not built");
+    float lo = 1e9f, hi = -1e9f;
+    for (int z = 20; z < 28; ++z) for (int y = 20; y < 28; ++y) for (int x = 20; x < 28; ++x) {
+        lo = std::min(lo, at(g, x, y, z)); hi = std::max(hi, at(g, x, y, z));
+    }
+    std::printf("  interior value range %.3f .. %.3f\n", lo, hi);
+    CHECK(lo > 0.96f && hi < 1.04f, "interior should read ~1.0, got %.3f..%.3f", lo, hi);
+    CHECK(at(g, 0, 0, 0) == 0.0f && at(g, 47, 47, 47) == 0.0f, "empty space should read exactly 0");
+
+    // The 0.5 contour sits about half a spacing outside the outermost particles.
+    const float face = 9.5f * s;  // x of the outermost particle layer
+    const int yc = cell_of(0.0f), zc = cell_of(0.0f);
+    float crossing = std::nanf("");
+    for (int x = cell_of(0.0f); x + 1 < spec.nx; ++x) {
+        const float a = at(g, x, yc, zc), b = at(g, x + 1, yc, zc);
+        if (a >= 0.5f && b < 0.5f) {
+            const float t = (a - 0.5f) / (a - b);
+            crossing = spec.lo + (x + 0.5f + t) * cell;
+            break;
+        }
+    }
+    std::printf("  0.5 contour at x = %.3f, outermost particles at %.3f (%.2f spacings outside)\n", crossing, face, (crossing - face) / s);
+    CHECK(std::isfinite(crossing) && crossing > face && crossing < face + 1.0f * s,
+          "surface should lie within one spacing outside the particles");
+
+    // A particle's total contribution must not depend on where it sits relative to the voxels.
+    double lo_sum = 1e30, hi_sum = 0.0;
+    for (int t = 0; t < 8; ++t) {
+        const FluidVec3 p{0.013f * t, 0.007f * t, -0.011f * t};
+        std::vector<float> one;
+        fluid_density_grid(&p, 1, spec, one);
+        double sum = 0.0; for (float v : one) sum += v;
+        lo_sum = std::min(lo_sum, sum); hi_sum = std::max(hi_sum, sum);
+    }
+    std::printf("  single-particle sum varies %.3f .. %.3f with sub-voxel offset\n", lo_sum, hi_sum);
+    CHECK(hi_sum > 0.0 && (hi_sum - lo_sum) / hi_sum < 0.02, "voxel aliasing above 2%%");
+
+    // Memory layout: x is the fastest index, then y, then z.
+    const FluidVec3 corner_x{1.45f, -1.45f, -1.45f}, corner_z{-1.45f, -1.45f, 1.45f};
+    std::vector<float> cx, cz;
+    fluid_density_grid(&corner_x, 1, spec, cx); fluid_density_grid(&corner_z, 1, spec, cz);
+    const auto peak = [](const std::vector<float>& v) { return static_cast<std::size_t>(std::max_element(v.begin(), v.end()) - v.begin()); };
+    CHECK(peak(cx) % 48 == 47 && (peak(cx) / 48) % 48 == 0 && peak(cx) / (48 * 48) == 0, "+x corner peak at index %zu", peak(cx));
+    CHECK(peak(cz) % 48 == 0 && (peak(cz) / 48) % 48 == 0 && peak(cz) / (48 * 48) == 47, "+z corner peak at index %zu", peak(cz));
+
+    // Robustness.
+    std::vector<float> bad;
+    FluidGridSpec s2 = spec; s2.nx = 1;
+    CHECK(!fluid_density_grid(block.data(), block.size(), s2, bad) && bad.empty(), "nx=1 must be rejected");
+    s2 = spec; s2.nx = 257;                      CHECK(!fluid_density_grid(block.data(), 1, s2, bad), "nx=257 must be rejected");
+    s2 = spec; s2.hi = s2.lo;                    CHECK(!fluid_density_grid(block.data(), 1, s2, bad), "empty extent must be rejected");
+    s2 = spec; s2.spacing = 0.0f;                CHECK(!fluid_density_grid(block.data(), 1, s2, bad), "zero spacing must be rejected");
+    s2 = spec; s2.radius_factor = std::nanf(""); CHECK(!fluid_density_grid(block.data(), 1, s2, bad), "NaN radius must be rejected");
+    CHECK(fluid_density_grid(nullptr, 0, spec, bad) && bad.size() == g.size(), "no particles gives an all-zero grid");
+    std::vector<FluidVec3> nasty = {{std::nanf(""), 0, 0}, {INFINITY, 0, 0}, {50.0f, 0, 0}, {0.0f, 0.0f, 0.0f}};
+    fluid_density_grid(nasty.data(), nasty.size(), spec, bad);
+    double sum = 0.0; bool finite = true;
+    for (float v : bad) { sum += v; finite &= std::isfinite(v); }
+    CHECK(finite && sum > 0.0, "NaN/inf/far particles must be skipped without poisoning the grid");
+
+    // Through ParticleSystem: follows the simulation and respects grid_radius.
+    ParticleSystem ps(2744);
+    ps.set_object_count(0);
+    for (int f = 0; f < 5; ++f) ps.step(1.0f / 60.0f);
+    std::vector<float> a, b;
+    CHECK(ps.build_density_grid(32, 32, 32, a), "ParticleSystem grid failed");
+    CHECK(ps.set_param("grid_radius", 3.0f) && ps.build_density_grid(32, 32, 32, b), "grid_radius not accepted");
+    CHECK(!ps.set_param("grid_radius", 0.5f), "grid_radius < 1 must be rejected");
+    double sa = 0, sb = 0; for (float v : a) sa += v; for (float v : b) sb += v;
+    CHECK(sa > 0.0 && std::abs(sa - sb) / sa < 0.05, "grid_radius should barely change the total (%.2f vs %.2f)", sa, sb);
+    CHECK(!ps.build_density_grid(1, 32, 32, a), "bad size must fail");
+    // gridrange: a smaller cube puts the same fluid on more cells; equal values go back to the bounds.
+    ps.set_grid_range(-2.0f, 2.0f);
+    std::vector<float> small;
+    CHECK(ps.build_density_grid(32, 32, 32, small), "ranged grid failed");
+    auto nonzero = [](const std::vector<float>& v) { std::size_t c = 0; for (float f : v) c += f > 0.0f; return c; };
+    CHECK(nonzero(small) > nonzero(a), "a smaller range should cover more cells (%zu vs %zu)", nonzero(small), nonzero(a));
+    ps.set_grid_range(0.0f, 0.0f);
+    std::vector<float> back;
+    CHECK(ps.build_density_grid(32, 32, 32, back) && back == b, "equal values should restore the bounds");
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -453,6 +646,9 @@ int main() {
     test_object_layout();
     test_shape_transforms();
     test_offset_follows_spin();
+    test_tilt();
+    test_buoyancy();
+    test_density_grid();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

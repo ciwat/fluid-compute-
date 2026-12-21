@@ -19,13 +19,16 @@ enum : std::uint32_t {
 
 // Per-particle state used only for rendering instanced objects. Kept apart from
 // FluidParticle so the SPH kernels never touch it unless a particle is an object.
-// 48 bytes; layout must match RenderState in fluid_kernels.hlsl.
+// 52 bytes; layout must match RenderState in fluid_kernels.hlsl.
 struct FluidRenderState {
     float qx = 0.0f, qy = 0.0f, qz = 0.0f, qw = 1.0f;   // orientation, unit quaternion
     float wx = 0.0f, wy = 0.0f, wz = 0.0f;              // angular velocity, rad/s, world frame
     std::uint32_t flags = kFluidFlagActive;
     float sx = 1.0f, sy = 1.0f, sz = 1.0f;              // visual scale
     std::uint32_t shape = 0;                            // which shape/mesh group
+    // Object density / fluid density. 1 = neutrally buoyant (default), < 1 floats,
+    // > 1 sinks. Scales the pressure acceleration an object particle feels.
+    float density_ratio = 1.0f;
 };
 
 // One readback record per particle: everything a renderer needs. 48 bytes.

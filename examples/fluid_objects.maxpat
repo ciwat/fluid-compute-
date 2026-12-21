@@ -12,8 +12,8 @@
   "rect": [
    80.0,
    80.0,
-   1000.0,
-   520.0
+   1100.0,
+   820.0
   ],
   "boxes": [
    {
@@ -109,10 +109,10 @@
      "patching_rect": [
       320,
       80,
-      420,
+      560,
       22
      ],
-     "text": "objects 1000, shapes 1, param object_scale 0.06, shape_offset 0 0. 0. 0., info",
+     "text": "objects 1000, shapes 1, param object_scale 0.06, shape_offset 0 0. 0. 0., info, bounds -2. 2., gridsize 48 48 48",
      "outlettype": [
       ""
      ]
@@ -213,7 +213,7 @@
      "id": "fc",
      "maxclass": "newobj",
      "numinlets": 1,
-     "numoutlets": 5,
+     "numoutlets": 6,
      "patching_rect": [
       20,
       160,
@@ -222,6 +222,7 @@
      ],
      "text": "fluid.compute 10000 fluid_positions",
      "outlettype": [
+      "",
       "",
       "",
       "",
@@ -242,7 +243,7 @@
       620,
       20
      ],
-     "text": "outlets: all particles | instance position | instance rotate | instance scale | status"
+     "text": "outlets: all particles | instance position | instance rotate | instance scale | density grid (grid 1) | status"
     }
    },
    {
@@ -346,9 +347,9 @@
       20,
       365,
       640,
-      46
+      60
      ],
-     "text": "For ducks: replace the gridshape with [jit.gl.model fluid_world @name duck @file duck.obj @automatic 0] and tune param object_scale and shape_offset 0 x y z so the mesh's pivot sits at the particle. The cone tip shows the spin."
+     "text": "Cone = shape \"duck\" (its tip shows the spin). To use a model instead, load a file into the jit.gl.model below (e.g. drop one on it) and click [targetname duck_model]; click [targetname duck] to go back. Then tune param object_scale and shape_offset 0 x y z so the mesh pivots about its centre. Whether jit.gl.multiple accepts a jit.gl.model target is not documented; if it does not, use the model's own geometry through a jit.gl.mesh instead."
     }
    },
    {
@@ -413,11 +414,380 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      425,
+      430,
       820,
-      46
+      34
      ],
      "text": "Several shapes: send 'shapes N'. The three instance outlets then prefix each matrix with its shape index, so put [route 0 1 2 ...] after each and feed one jit.gl.multiple (with its own @targetname) per shape."
+    }
+   },
+   {
+    "box": {
+     "id": "c-ctl",
+     "maxclass": "comment",
+     "patching_rect": [
+      20,
+      495,
+      260,
+      20
+     ],
+     "text": "2. Gravity, tilt and buoyancy",
+     "numinlets": 1,
+     "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "roll",
+     "maxclass": "flonum",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      "bang"
+     ],
+     "patching_rect": [
+      20,
+      520,
+      60,
+      22
+     ],
+     "minimum": -180.0,
+     "maximum": 180.0
+    }
+   },
+   {
+    "box": {
+     "id": "pitch",
+     "maxclass": "flonum",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      "bang"
+     ],
+     "patching_rect": [
+      90,
+      520,
+      60,
+      22
+     ],
+     "minimum": -90.0,
+     "maximum": 90.0
+    }
+   },
+   {
+    "box": {
+     "id": "c-tilt",
+     "maxclass": "comment",
+     "patching_rect": [
+      160,
+      520,
+      380,
+      20
+     ],
+     "text": "roll / pitch (degrees): tilts gravity like a rotated container",
+     "numinlets": 1,
+     "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "pak",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      20,
+      550,
+      70,
+      22
+     ],
+     "text": "pak 0. 0."
+    }
+   },
+   {
+    "box": {
+     "id": "ptilt",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      20,
+      580,
+      90,
+      22
+     ],
+     "text": "prepend tilt"
+    }
+   },
+   {
+    "box": {
+     "id": "g-down",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      20,
+      615,
+      120,
+      22
+     ],
+     "text": "gravity 0. -9.8 0.",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "g-zero",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      150,
+      615,
+      110,
+      22
+     ],
+     "text": "gravity 0. 0. 0.",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "c-buoy",
+     "maxclass": "comment",
+     "patching_rect": [
+      270,
+      570,
+      420,
+      20
+     ],
+     "text": "object density relative to the fluid: below 1 floats, above 1 sinks",
+     "numinlets": 1,
+     "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "d-light",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      270,
+      595,
+      160,
+      22
+     ],
+     "text": "param object_density 0.4",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "d-neutral",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      440,
+      595,
+      150,
+      22
+     ],
+     "text": "param object_density 1.",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "d-heavy",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      600,
+      595,
+      150,
+      22
+     ],
+     "text": "param object_density 3.",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "c-surf",
+     "maxclass": "comment",
+     "patching_rect": [
+      560,
+      495,
+      520,
+      20
+     ],
+     "text": "3. Surface: density field into jit.gl.isosurf (about 1 inside fluid, 0.5 at the surface)",
+     "numinlets": 1,
+     "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "grid-on",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      560,
+      520,
+      50,
+      22
+     ],
+     "text": "grid 1",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "grid-off",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      615,
+      520,
+      50,
+      22
+     ],
+     "text": "grid 0",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "grid-size",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      670,
+      520,
+      120,
+      22
+     ],
+     "text": "gridsize 48 48 48",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "iso",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ],
+     "patching_rect": [
+      560,
+      550,
+      620,
+      22
+     ],
+     "text": "jit.gl.isosurf fluid_world @dim 48 48 48 @isolevel 0.5 @scale 2. 2. 2. @color 0.3 0.6 1. 1. @lighting_enable 1"
+    }
+   },
+   {
+    "box": {
+     "id": "c-iso",
+     "maxclass": "comment",
+     "patching_rect": [
+      560,
+      580,
+      520,
+      48
+     ],
+     "text": "The grid covers the bounds cube (-2 to 2 here). jit.gl.isosurf draws in its own space, so @scale must map one to the other: 2 assumes it spans -1 to 1, which the docs do not say. If the surface is too small or large, change @scale until it lines up with the particle cloud (turn the point mesh on to compare). gridrange LO HI sets the covered cube separately from the bounds. Untested: whether isosurf takes the matrix at all.",
+     "numinlets": 1,
+     "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "model",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "jit_matrix",
+      ""
+     ],
+     "patching_rect": [
+      20,
+      660,
+      420,
+      22
+     ],
+     "text": "jit.gl.model fluid_world @name duck_model @automatic 0 @lighting_enable 1"
+    }
+   },
+   {
+    "box": {
+     "id": "t-duck",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      460,
+      660,
+      110,
+      22
+     ],
+     "text": "targetname duck",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "t-model",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      580,
+      660,
+      150,
+      22
+     ],
+     "text": "targetname duck_model",
+     "outlettype": [
+      ""
+     ]
     }
    }
   ],
@@ -582,10 +952,190 @@
     "patchline": {
      "source": [
       "fc",
-      4
+      5
      ],
      "destination": [
       "prt",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      4
+     ],
+     "destination": [
+      "iso",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "roll",
+      0
+     ],
+     "destination": [
+      "pak",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "pitch",
+      0
+     ],
+     "destination": [
+      "pak",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "pak",
+      0
+     ],
+     "destination": [
+      "ptilt",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "ptilt",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "g-down",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "g-zero",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "d-light",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "d-neutral",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "d-heavy",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "grid-on",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "grid-off",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "grid-size",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "t-duck",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "t-model",
+      0
+     ],
+     "destination": [
+      "mult",
       0
      ]
     }

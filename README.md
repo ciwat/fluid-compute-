@@ -27,7 +27,8 @@ Open `examples/fluid_objects.maxpat` for a working setup: a particle cloud plus 
 | 1 | instance positions for `jit.gl.multiple` |
 | 2 | instance rotations: 4-plane float32, angle in degrees then axis (Jitter's `rotate` format) |
 | 3 | instance scales |
-| 4 | status messages |
+| 4 | `jit_matrix NAME`: density field for a surface mesher, when `grid 1` (see Surface field) |
+| 5 | status messages |
 
 Outlets 1 to 3 send matrices the object owns and names itself, so you do not create them. Wire them to `jit.gl.multiple ... @glparams position rotate scale` (inlets 0, 1, 2). With one shape each outlet sends `jit_matrix NAME`; with `shapes N` each sends `K jit_matrix NAME` for K = 0..N-1, so put `[route 0 1 2 ...]` after each outlet and give every shape its own `jit.gl.multiple`. An empty shape group sends a single zero-scale instance, because a Jitter matrix cannot have zero cells.
 
@@ -53,6 +54,10 @@ jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 | `shape_offset SHAPE X Y Z` | per-shape pivot offset in mesh units; it turns with the instance |
 | `emit` | write positions to the matrix again |
 | `gravity X Y Z`, `bounds MIN MAX` | environment |
+| `tilt ROLL PITCH [G]` | turn gravity as if the container were rotated, in degrees: roll toward +x, pitch toward +z, `0 0` is straight down. `G` sets the strength; without it the current strength is kept |
+| `grid 0` / `grid 1` | switch the density-field outlet off (default) or on |
+| `gridsize NX NY NZ` | density-field resolution, 2 to 256 per axis (default 32 32 32) |
+| `gridrange LO HI` | cube the density field covers; equal values (the default) follow `bounds` |
 | `dt SECONDS` | frame time, clamped to 0 to 0.02 (default 1/120) |
 | `backend cpu` / `backend gpu` | switch solver, keeping particles. `gpu` that cannot start reports the reason and stays on the current backend |
 | `param NAME VALUE` | tune the solver, see below |
@@ -74,6 +79,8 @@ jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 | `threads` | 0 | 0 = auto (hardware concurrency, max 16) |
 | `spin_response` | 8 | 1/s: how quickly objects pick up the flow's rotation; 0 stops spinning |
 | `object_scale` | 1 | global scale for every instance |
+| `object_density` | 1 | object density relative to the fluid, 0.05 to 20: below 1 floats, above 1 sinks |
+| `grid_radius` | 2 | density-field kernel radius in particle spacings (1 or more); larger is smoother |
 
 ### GPU backend notes
 
@@ -89,8 +96,16 @@ jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 Object particles are ordinary fluid particles with extra render state: orientation (quaternion), angular velocity, scale, shape id and flags. That state lives in a separate buffer, so it never affects the physics, and it is reset by `init` and `reset`.
 
 - **Spin:** each object's angular velocity relaxes toward half the local flow vorticity (curl of velocity), which is how a small body carried by the flow rotates. `spin_response` sets how fast it follows; spin is capped at 50 rad/s.
+- **Buoyancy:** `object_density` is the objects' density divided by the fluid's. An object feels the fluid's pressure force over its own density, so its pressure acceleration is divided by that ratio while gravity is not: at 0.4 an object rises, at 3 it sinks, at 1 it moves with the fluid. Viscosity is unchanged, so a heavy object is still dragged by the flow. All objects share one ratio for now; the render state stores one per particle, so per-object values only need an API.
+- **Tilt:** `tilt` changes the gravity vector instead of rotating the box. In the container's frame the two are the same, but the walls stay axis-aligned.
 - **Instance transform:** Jitter applies position, then rotate, then scale. An instance's scale is particle scale x `object_scale` x `shape_scale`. A `shape_offset` is in mesh units, is scaled and rotated with the instance, then added to the position, so a mesh whose origin is not at its centre still pivots about the particle.
 - **Cost:** building instances reads every particle's 48-byte record each frame (about 480 KB at 10,000 particles on the GPU backend, on top of the 120 KB position readback). Send `instances 0` when you only need the particle matrix.
+
+### Surface field
+
+With `grid 1` the solver splats the particles into a 3D, one-plane float32 matrix covering the `bounds` cube and sends `jit_matrix NAME` from outlet 4 every frame. The field is about 1.0 inside fluid at rest density, 0 in empty space and about 0.5 on the free surface (the 0.5 contour sits about half a particle spacing outside the outermost particles), so use an iso level of 0.5. Cell (x, y, z) is stored with x fastest. The splat runs on the CPU from the position readback, in one thread.
+
+Keep the cell size near the particle spacing: the covered cube divided by `gridsize` should be about 0.1 or less for the default spacing of 0.12. The example uses `bounds -2 2` and 48 cells. The example sends it to `jit.gl.isosurf`, and `@scale` has to map the covered cube onto that object's own space (the example assumes it spans -1 to 1). Cycling '74's documentation for that object does not say what volume input it accepts, so that connection is untested. If it cannot take the matrix, the field is still a plain matrix for any other mesher.
 
 ### Tuning `sound_speed`
 
@@ -116,7 +131,9 @@ ctest --test-dir build-tests --output-on-failure
 
 `solver_tests` cover rest density of the initial lattice, grid neighbor search against brute force, 1-thread vs 4-thread bit-identical results, drop stability, NaN recovery, config handling, backend switching, spin sign and size against a rigidly rotating lattice, quaternion composition order, angle/axis conversion, object layout and shape groups, and shape offsets following each instance's rotation.
 
-`hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories, stats, object spin (including a change of rotation axis) and instance records with the CPU solver (no GPU needed).
+`solver_tests` also cover gravity tilt (direction, strength, sloshing), buoyancy (light objects rise, heavy ones sink, ratio 1 changes nothing) and the density field (interior value, surface position, voxel aliasing, memory layout, bad input).
+
+`hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories, stats, object spin (including a change of rotation axis), buoyant objects and instance records with the CPU solver (no GPU needed).
 
 On Windows, `gpu_tests` runs the real D3D11 backend against the CPU solver. It uses WARP by default; pass `--hardware` to use the GPU, and set `REQUIRE_GPU=1` to make a missing device a failure instead of a skip.
 
@@ -133,3 +150,4 @@ A GitHub Actions workflow runs the portable tests on Ubuntu (also checking the g
 3. Keep particle buffers on the GPU for rendering. This needs a verified way to share resources with Jitter's GL context, which is the open question in `docs/GPU_ARCHITECTURE.md`.
 4. Coarse occupancy field and radial influence for rendering.
 5. Boundary particles and better free-surface handling.
+6. Surface mesh: if `jit.gl.isosurf` cannot take the density field, mesh it in the external (marching tetrahedra into a `jit.gl.mesh` matrix) or move to the screen-space fluid kernel from the design brief.

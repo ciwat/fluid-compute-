@@ -324,11 +324,47 @@ static void test_instance_record() {
     CHECK(same, "instance record differs from particle/render state");
 }
 
+// Buoyant objects must follow the CPU solver: same pressure scaling in the HLSL kernel.
+static void test_buoyancy_parity() {
+    std::printf("buoyancy parity (20 frames, ratios 0.3 and 4)\n");
+    FluidSPHConfig cfg; cfg.threads = 1;
+    cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f;
+    auto init = lattice(10, cfg.particle_spacing, -0.89f);
+    std::vector<FluidRenderState> rs(init.size());
+    for (std::size_t i = 0; i < rs.size(); ++i) {
+        if (i % 4 == 0) { rs[i].flags = kFluidFlagActive | kFluidFlagObject; rs[i].density_ratio = (i % 8 == 0) ? 0.3f : 4.0f; }
+    }
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    cpu->set_render_state(rs);
+    auto neutral = make_cpu_fluid_solver(cfg);  // same objects, ratio 1: shows the test can tell
+    neutral->set_particles(init);
+    auto rs1 = rs;
+    for (auto& r : rs1) r.density_ratio = 1.0f;
+    neutral->set_render_state(rs1);
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init, &rs);
+    // Buoyant objects erupt through the block, which amplifies rounding differences between
+    // the two implementations exponentially; compare early, while the ratio effect is still
+    // four to five orders of magnitude larger than the rounding noise.
+    for (int f = 0; f < 20; ++f) { cpu->step(1.0f / 120.0f); neutral->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+    double worst = 0.0, effect = 0.0;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->particles()[i]; const auto& g = gpu.particles()[i];
+        worst = std::max({worst, (double)std::abs(c.px - g.px), (double)std::abs(c.py - g.py), (double)std::abs(c.pz - g.pz)});
+        effect = std::max(effect, (double)std::abs(c.py - neutral->particles()[i].py));
+    }
+    std::printf("  worst CPU/GPU position difference %.2e; ratio changes positions by up to %.3f\n", worst, effect);
+    CHECK(effect > 0.05, "density ratio had no visible effect (%.4f), test is vacuous", effect);
+    CHECK(worst < 1.0e-4, "buoyant objects diverged by %.2e", worst);
+}
+
 int main() {
     test_first_step_density();
     test_trajectory_parity();
     test_pack();
     test_spin_parity();
+    test_buoyancy_parity();
     test_instance_record();
     test_nan_and_bounds();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall HLSL emulation tests passed\n", g_failures);

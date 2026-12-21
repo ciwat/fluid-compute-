@@ -208,8 +208,11 @@ private:
             for (std::size_t k = b; k < e; ++k) {
                 const FluidParticle& pi = sorted_[k];
                 float ax = config_.gravity_x, ay = config_.gravity_y, az = config_.gravity_z;
-                const bool spin = config_.spin_response > 0.0f &&
-                                  (render_[order_[k]].flags & kFluidFlagObject) != 0u;
+                const FluidRenderState& rs = render_[order_[k]];
+                const bool is_object = (rs.flags & kFluidFlagObject) != 0u;
+                const bool spin = config_.spin_response > 0.0f && is_object;
+                // Buoyancy: pressure acceleration of an object scales as 1/(density ratio).
+                const float pmul = is_object ? 1.0f / std::clamp(rs.density_ratio, kFluidMinDensityRatio, kFluidMaxDensityRatio) : 1.0f;
                 float curl_x = 0.0f, curl_y = 0.0f, curl_z = 0.0f;
                 const float rhoi = std::max(pi.density, 1.0e-6f);
                 const float pi_term = pi.pressure / (rhoi * rhoi);
@@ -222,7 +225,7 @@ private:
                     const float d = std::sqrt(r2);
                     const float rhoj = std::max(pj.density, 1.0e-6f);
                     const float grad = d_.spiky * (h - d) * (h - d) / d;
-                    const float pscale = -mass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad;
+                    const float pscale = -mass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad * pmul;
                     ax += pscale * rx; ay += pscale * ry; az += pscale * rz;
                     if (spin) {  // curl v = (1/rho) sum m (v_i - v_j) x grad W
                         const float gx = grad * rx, gy = grad * ry, gz = grad * rz;
