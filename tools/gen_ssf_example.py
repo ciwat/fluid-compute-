@@ -82,7 +82,8 @@ shade_params = ['<param name="tex0" type="int" default="0" />', '<param name="te
     F1("vnear", "2.0"), F1("vfar", "14.0"),
     V3("absorbcol", "0.55 0.15 0.06"), V3("watercol", "0.04 0.22 0.36"), V3("bg", "0.04 0.05 0.07"),
     V3("skyzen", "0.35 0.55 0.85"), V3("skyhor", "0.75 0.85 0.95"), V3("objcol", "1.0 0.82 0.1"),
-    V3("lightdir", "0.4 0.7 0.6")]
+    V3("lightdir", "0.4 0.7 0.6"),
+    '<param name="alphaout" type="int" default="0" />', F1("fluidalpha", "0.75")]
 shade_names = [p.split('"')[1] for p in shade_params]
 files["fc_ssf_shade.jxs"] = g.jxs("fc_ssf_shade",
     "Screen-space fluid shading. tex0 = combined depth (r chosen, g smoothed particle depth, b object depth, a hit), tex1 = blurred thickness. view: 0 shaded, 1 depth, 2 normals, 3 thickness.",
@@ -111,6 +112,8 @@ uniform vec3 skyzen;
 uniform vec3 skyhor;
 uniform vec3 objcol;
 uniform vec3 lightdir;
+uniform int alphaout;     // 1: overlay mode, empty and object pixels transparent, fluid partly see-through
+uniform float fluidalpha; // fluid opacity in overlay mode (Fresnel and thickness raise it)
 
 bool useObj;
 float D(vec2 t) {{ vec4 s = texture(tex0, t); return useObj ? s.b : s.g; }}
@@ -145,7 +148,7 @@ vec3 normalAt(vec2 t, float dc) {{
 void main(){{
     vec2 t = jit_in.texcoord0;
     vec4 s = texture(tex0, t);
-    if (s.a < 0.5) {{ outColor = vec4(bg, 1.0); return; }}
+    if (s.a < 0.5) {{ outColor = (alphaout == 1) ? vec4(0.0) : vec4(bg, 1.0); return; }}
     useObj = (s.r == s.b);
     float dc = s.r;
     vec2 un = UVN(t, tex0);
@@ -163,6 +166,7 @@ void main(){{
     vec3 L = normalize(lightdir);
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(n, H), 0.0), shininess) * specint;
+    if (useObj && alphaout == 1 && view == 0) {{ outColor = vec4(0.0); return; }}  // the real object shows through
     if (useObj) {{
         outColor = vec4(objcol * (0.2 + 0.8 * max(dot(n, L), 0.0)) + vec3(spec * 0.4), 1.0);
         return;
@@ -173,7 +177,10 @@ void main(){{
     vec3 sky = mix(skyhor, skyzen, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
     vec3 trans = exp(-absorb * th * absorbcol);
     vec3 body = bg * trans + watercol * (vec3(1.0) - trans);
-    outColor = vec4(mix(body, sky, fres) + vec3(spec), 1.0);
+    vec3 col = mix(body, sky, fres) + vec3(spec);
+    float dense = 1.0 - (trans.r + trans.g + trans.b) / 3.0;
+    float a = (alphaout == 1) ? clamp(fluidalpha * max(fres, dense) + spec, 0.0, 1.0) : 1.0;
+    outColor = vec4(col, a);
 }}''')
 
 # ---- patcher ---------------------------------------------------------------
@@ -219,7 +226,7 @@ obj("bhT", SL.format(f="fc_ssf_blur_h.jxs", i=1, w=320, h=180), [620, 590, 560, 
 obj("bvT", SL.format(f="fc_ssf_blur_v.jxs", i=1, w=320, h=180), [620, 620, 560, 22], 1, 2, ["jit_gl_texture", ""])
 obj("comb", SL.format(f="fc_depth_combine.jxs", i=2, w=640, h=360), [20, 655, 560, 22], 2, 2, ["jit_gl_texture", ""])
 obj("shade", SL.format(f="fc_ssf_shade.jxs", i=2, w=640, h=360), [20, 690, 560, 22], 2, 2, ["jit_gl_texture", ""])
-obj("vp", f"jit.gl.videoplane {W} @scale 1.78 1. 1. @position 0. 0. 0.", [20, 725, 420, 22], 2, 2)
+obj("vp", f"jit.gl.videoplane {W} @transform_reset 2 @depth_enable 0 @blend_enable 1 @layer 10", [20, 725, 420, 22], 2, 2)
 
 # controls
 com("c-ctl", "2. Controls (all optional)", [620, 655, 300, 20])

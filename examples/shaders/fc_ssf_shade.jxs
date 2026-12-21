@@ -25,6 +25,8 @@
 	<param name="skyhor" type="vec3" default="0.75 0.85 0.95" />
 	<param name="objcol" type="vec3" default="1.0 0.82 0.1" />
 	<param name="lightdir" type="vec3" default="0.4 0.7 0.6" />
+	<param name="alphaout" type="int" default="0" />
+	<param name="fluidalpha" type="float" default="0.75" />
 	<language name="glsl" version="1.5">
 		<bind param="MVP" program="vp" />
 		<bind param="textureMatrix0" program="vp" />
@@ -51,6 +53,8 @@
 		<bind param="skyhor" program="fp" />
 		<bind param="objcol" program="fp" />
 		<bind param="lightdir" program="fp" />
+		<bind param="alphaout" program="fp" />
+		<bind param="fluidalpha" program="fp" />
 		<program name="vp" type="vertex">
 <![CDATA[
 #version 330 core
@@ -95,6 +99,8 @@ uniform vec3 skyzen;
 uniform vec3 skyhor;
 uniform vec3 objcol;
 uniform vec3 lightdir;
+uniform int alphaout;     // 1: overlay mode, empty and object pixels transparent, fluid partly see-through
+uniform float fluidalpha; // fluid opacity in overlay mode (Fresnel and thickness raise it)
 
 bool useObj;
 float D(vec2 t) { vec4 s = texture(tex0, t); return useObj ? s.b : s.g; }
@@ -129,7 +135,7 @@ vec3 normalAt(vec2 t, float dc) {
 void main(){
     vec2 t = jit_in.texcoord0;
     vec4 s = texture(tex0, t);
-    if (s.a < 0.5) { outColor = vec4(bg, 1.0); return; }
+    if (s.a < 0.5) { outColor = (alphaout == 1) ? vec4(0.0) : vec4(bg, 1.0); return; }
     useObj = (s.r == s.b);
     float dc = s.r;
     vec2 un = UVN(t, tex0);
@@ -147,6 +153,7 @@ void main(){
     vec3 L = normalize(lightdir);
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(n, H), 0.0), shininess) * specint;
+    if (useObj && alphaout == 1 && view == 0) { outColor = vec4(0.0); return; }  // the real object shows through
     if (useObj) {
         outColor = vec4(objcol * (0.2 + 0.8 * max(dot(n, L), 0.0)) + vec3(spec * 0.4), 1.0);
         return;
@@ -157,7 +164,10 @@ void main(){
     vec3 sky = mix(skyhor, skyzen, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
     vec3 trans = exp(-absorb * th * absorbcol);
     vec3 body = bg * trans + watercol * (vec3(1.0) - trans);
-    outColor = vec4(mix(body, sky, fres) + vec3(spec), 1.0);
+    vec3 col = mix(body, sky, fres) + vec3(spec);
+    float dense = 1.0 - (trans.r + trans.g + trans.b) / 3.0;
+    float a = (alphaout == 1) ? clamp(fluidalpha * max(fres, dense) + spec, 0.0, 1.0) : 1.0;
+    outColor = vec4(col, a);
 }
 ]]>
 		</program>

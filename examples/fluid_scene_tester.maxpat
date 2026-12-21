@@ -13,7 +13,7 @@
    40.0,
    40.0,
    1500.0,
-   1603.0
+   900.0
   ],
   "boxes": [
    {
@@ -29,7 +29,7 @@
       20
      ],
      "outlettype": [],
-     "text": "fluid.compute scene tester: screen-space fluid render, rigid bodies, one-click scenes"
+     "text": "fluid.compute scene tester: isosurface + screen-space fluid overlay, rubber ducks, wireframe rigid bodies, one-click scenes"
     }
    },
    {
@@ -117,7 +117,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, dt 0.0166, param substeps 6, bounds -2.5 2.5, reset, objects 300, shapes 2, param object_shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., info"
+     "text": "backend gpu, dt 0.0166, param substeps 6, bounds -2.5 2.5, reset, objects 40, shapes 3, param object_shapes 1, param object_density 0.5, param viscosity 200., param object_scale 0.18, shape_offset 0 0. 0. 0., grid 1, gridsize 48 48 48, info"
     }
    },
    {
@@ -349,7 +349,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_o @targetname duck @glparams position rotate scale"
+     "text": "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
     }
    },
    {
@@ -368,7 +368,7 @@
       "jit_matrix",
       ""
      ],
-     "text": "jit.gl.gridshape fcs_o @name duck @shape cone @dim 16 16 @automatic 0 @shader fcs_sh_o"
+     "text": "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_o"
     }
    },
    {
@@ -479,7 +479,7 @@
       34
      ],
      "outlettype": [],
-     "text": "All three cameras share one pose and the default 45 degree lens (the shaders assume it)."
+     "text": "All four cameras (three captures + the visible world) share one pose and the default 45 degree lens."
     }
    },
    {
@@ -664,7 +664,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.videoplane fcs_world @scale 1.78 1. 1. @position 0. 0. 0."
+     "text": "jit.gl.videoplane fcs_world @transform_reset 2 @depth_enable 0 @blend_enable 1 @layer 10"
     }
    },
    {
@@ -968,22 +968,58 @@
    },
    {
     "box": {
-     "id": "rpos",
+     "id": "camW",
      "maxclass": "newobj",
      "numinlets": 1,
-     "numoutlets": 3,
+     "numoutlets": 2,
+     "patching_rect": [
+      1170,
+      245,
+      300,
+      22
+     ],
+     "outlettype": [
+      "",
+      ""
+     ],
+     "text": "jit.gl.camera fcs_world @position 0. 0. 9. @lookat 0. -1. 0."
+    }
+   },
+   {
+    "box": {
+     "id": "c-inst",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
      "patching_rect": [
       20,
       805,
+      1100,
+      20
+     ],
+     "outlettype": [],
+     "text": "Instances by shape group: 0 = floating objects (ducks), 1 = sphere bodies, 2 = box bodies. Each group is drawn twice: visibly in the world and into the object depth target."
+    }
+   },
+   {
+    "box": {
+     "id": "rpos",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 4,
+     "patching_rect": [
+      20,
+      830,
       90,
       22
      ],
      "outlettype": [
       "",
       "",
+      "",
       ""
      ],
-     "text": "route 0 1"
+     "text": "route 0 1 2"
     }
    },
    {
@@ -991,19 +1027,20 @@
      "id": "rrot",
      "maxclass": "newobj",
      "numinlets": 1,
-     "numoutlets": 3,
+     "numoutlets": 4,
      "patching_rect": [
       130,
-      805,
+      830,
       90,
       22
      ],
      "outlettype": [
       "",
       "",
+      "",
       ""
      ],
-     "text": "route 0 1"
+     "text": "route 0 1 2"
     }
    },
    {
@@ -1011,57 +1048,634 @@
      "id": "rscl",
      "maxclass": "newobj",
      "numinlets": 1,
-     "numoutlets": 3,
+     "numoutlets": 4,
      "patching_rect": [
       240,
-      805,
+      830,
       90,
       22
      ],
      "outlettype": [
       "",
       "",
+      "",
       ""
      ],
-     "text": "route 0 1"
+     "text": "route 0 1 2"
     }
    },
    {
     "box": {
-     "id": "mult2",
+     "id": "duckM",
      "maxclass": "newobj",
      "numinlets": 3,
      "numoutlets": 2,
      "patching_rect": [
-      350,
-      805,
-      470,
+      20,
+      860,
+      430,
       22
      ],
      "outlettype": [
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_o @targetname body @glparams position rotate scale"
+     "text": "jit.gl.multiple fcs_world @targetname duck_vis @glparams position rotate scale"
     }
    },
    {
     "box": {
-     "id": "bshape",
+     "id": "duckV",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 2,
      "patching_rect": [
-      350,
-      833,
-      560,
+      460,
+      860,
+      470,
       22
      ],
      "outlettype": [
       "jit_matrix",
       ""
      ],
-     "text": "jit.gl.gridshape fcs_o @name body @shape sphere @dim 24 24 @automatic 0 @shader fcs_sh_o"
+     "text": "jit.gl.model fcs_world @name duck_vis @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1."
+    }
+   },
+   {
+    "box": {
+     "id": "duckR",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      940,
+      860,
+      90,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "read duck.dae"
+    }
+   },
+   {
+    "box": {
+     "id": "coneV",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      1130,
+      860,
+      340,
+      22
+     ],
+     "outlettype": [
+      "jit_matrix",
+      ""
+     ],
+     "text": "jit.gl.gridshape fcs_world @name cone_vis @shape cone @dim 16 16 @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1."
+    }
+   },
+   {
+    "box": {
+     "id": "depthR",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1035,
+      860,
+      90,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "read duck.dae"
+    }
+   },
+   {
+    "box": {
+     "id": "t-duck",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      20,
+      886,
+      130,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "targetname duck_vis"
+    }
+   },
+   {
+    "box": {
+     "id": "t-cone",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      160,
+      886,
+      130,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "targetname cone_vis"
+    }
+   },
+   {
+    "box": {
+     "id": "c-duck",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      300,
+      886,
+      1170,
+      34
+     ],
+     "outlettype": [],
+     "text": "duck.dae must be in the Max search path (or next to this patch). jit.gl.model scales it to -1..1 (@normalize 1); size it with param object_scale. If ducks do not show, click [targetname cone_vis] to test the instancing with cones."
+    }
+   },
+   {
+    "box": {
+     "id": "bsM",
+     "maxclass": "newobj",
+     "numinlets": 3,
+     "numoutlets": 2,
+     "patching_rect": [
+      20,
+      930,
+      560,
+      22
+     ],
+     "outlettype": [
+      "",
+      ""
+     ],
+     "text": "jit.gl.multiple fcs_world @targetname bsphere_vis @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
+    }
+   },
+   {
+    "box": {
+     "id": "bsV",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      590,
+      930,
+      620,
+      22
+     ],
+     "outlettype": [
+      "jit_matrix",
+      ""
+     ],
+     "text": "jit.gl.gridshape fcs_world @name bsphere_vis @shape sphere @dim 20 14 @automatic 0 @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20 @color 1. 0.45 0.1 1."
+    }
+   },
+   {
+    "box": {
+     "id": "bbM",
+     "maxclass": "newobj",
+     "numinlets": 3,
+     "numoutlets": 2,
+     "patching_rect": [
+      20,
+      958,
+      560,
+      22
+     ],
+     "outlettype": [
+      "",
+      ""
+     ],
+     "text": "jit.gl.multiple fcs_world @targetname bbox_vis @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
+    }
+   },
+   {
+    "box": {
+     "id": "bbV",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      590,
+      958,
+      620,
+      22
+     ],
+     "outlettype": [
+      "jit_matrix",
+      ""
+     ],
+     "text": "jit.gl.gridshape fcs_world @name bbox_vis @shape cube @dim 4 4 @automatic 0 @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20 @color 0.3 1. 0.4 1."
+    }
+   },
+   {
+    "box": {
+     "id": "bsD",
+     "maxclass": "newobj",
+     "numinlets": 3,
+     "numoutlets": 2,
+     "patching_rect": [
+      20,
+      986,
+      560,
+      22
+     ],
+     "outlettype": [
+      "",
+      ""
+     ],
+     "text": "jit.gl.multiple fcs_o @targetname bsphere_d @glparams position rotate scale @shader fcs_sh_o"
+    }
+   },
+   {
+    "box": {
+     "id": "bsDs",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      590,
+      986,
+      620,
+      22
+     ],
+     "outlettype": [
+      "jit_matrix",
+      ""
+     ],
+     "text": "jit.gl.gridshape fcs_o @name bsphere_d @shape sphere @dim 20 14 @automatic 0 @shader fcs_sh_o"
+    }
+   },
+   {
+    "box": {
+     "id": "bbD",
+     "maxclass": "newobj",
+     "numinlets": 3,
+     "numoutlets": 2,
+     "patching_rect": [
+      20,
+      1014,
+      560,
+      22
+     ],
+     "outlettype": [
+      "",
+      ""
+     ],
+     "text": "jit.gl.multiple fcs_o @targetname bbox_d @glparams position rotate scale @shader fcs_sh_o"
+    }
+   },
+   {
+    "box": {
+     "id": "bbDs",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      590,
+      1014,
+      620,
+      22
+     ],
+     "outlettype": [
+      "jit_matrix",
+      ""
+     ],
+     "text": "jit.gl.gridshape fcs_o @name bbox_d @shape cube @dim 4 4 @automatic 0 @shader fcs_sh_o"
+    }
+   },
+   {
+    "box": {
+     "id": "wfx",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      20,
+      1046,
+      100,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "depth_enable 1"
+    }
+   },
+   {
+    "box": {
+     "id": "wfx0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      130,
+      1046,
+      100,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "depth_enable 0"
+    }
+   },
+   {
+    "box": {
+     "id": "c-wf",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      240,
+      1046,
+      700,
+      20
+     ],
+     "outlettype": [],
+     "text": "Wireframes ignore depth by default (always visible); depth_enable 1 hides the parts behind the isosurface."
+    }
+   },
+   {
+    "box": {
+     "id": "c-iso",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      20,
+      1082,
+      1100,
+      20
+     ],
+     "outlettype": [],
+     "text": "Surface: the isosurface mesh (density grid, outlet 4) with the screen-space fluid blended over it. Toggle either; fluidalpha sets how much the SSF layer covers the mesh."
+    }
+   },
+   {
+    "box": {
+     "id": "iso",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      20,
+      1107,
+      640,
+      22
+     ],
+     "outlettype": [
+      "",
+      ""
+     ],
+     "text": "jit.gl.isosurf fcs_world @dim 48 48 48 @isolevel 0.5 @scale 5. 5. 5. @color 0.2 0.45 0.85 1. @lighting_enable 1"
+    }
+   },
+   {
+    "box": {
+     "id": "isoT",
+     "maxclass": "toggle",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      20,
+      1135,
+      24,
+      24
+     ],
+     "outlettype": [
+      "int"
+     ],
+     "parameter_enable": 0
+    }
+   },
+   {
+    "box": {
+     "id": "isoP",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      50,
+      1135,
+      100,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "prepend enable"
+    }
+   },
+   {
+    "box": {
+     "id": "c-isoT",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      155,
+      1135,
+      80,
+      20
+     ],
+     "outlettype": [],
+     "text": "isosurface"
+    }
+   },
+   {
+    "box": {
+     "id": "vpT",
+     "maxclass": "toggle",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      240,
+      1135,
+      24,
+      24
+     ],
+     "outlettype": [
+      "int"
+     ],
+     "parameter_enable": 0
+    }
+   },
+   {
+    "box": {
+     "id": "vpP",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      270,
+      1135,
+      100,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "prepend enable"
+    }
+   },
+   {
+    "box": {
+     "id": "c-vpT",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      375,
+      1135,
+      70,
+      20
+     ],
+     "outlettype": [],
+     "text": "SSF layer"
+    }
+   },
+   {
+    "box": {
+     "id": "fa",
+     "maxclass": "flonum",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      460,
+      1135,
+      50,
+      22
+     ],
+     "outlettype": [
+      "",
+      "bang"
+     ],
+     "minimum": 0.0,
+     "maximum": 1.0
+    }
+   },
+   {
+    "box": {
+     "id": "faP",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      515,
+      1135,
+      160,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "prepend param fluidalpha"
+    }
+   },
+   {
+    "box": {
+     "id": "ovl1",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      690,
+      1135,
+      110,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "param alphaout 1"
+    }
+   },
+   {
+    "box": {
+     "id": "ovl0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      810,
+      1135,
+      110,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "param alphaout 0"
+    }
+   },
+   {
+    "box": {
+     "id": "c-ovl",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      930,
+      1135,
+      260,
+      20
+     ],
+     "outlettype": [],
+     "text": "alphaout 0 = opaque SSF (as fluid_ssf)"
+    }
+   },
+   {
+    "box": {
+     "id": "one",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1200,
+      1135,
+      24,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "1"
+    }
+   },
+   {
+    "box": {
+     "id": "fa0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1230,
+      1135,
+      40,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "0.75"
     }
    },
    {
@@ -1072,12 +1686,12 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      855,
+      1175,
       1100,
       20
      ],
      "outlettype": [],
-     "text": "3. Scenes: click a button (or its message) to set everything up; follow-up messages fire on timers. A new click cancels pending ones. All scenes run on the GPU backend, bodies included; switch to backend cpu to compare."
+     "text": "3. Scenes: click a button (or its message) to set everything up; follow-up messages fire on timers. A new click cancels pending ones. All scenes run on the GPU backend; switch to backend cpu to compare."
     }
    },
    {
@@ -1088,7 +1702,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1150,
-      855,
+      1175,
       40,
       22
      ],
@@ -1105,8 +1719,8 @@
      "numinlets": 1,
      "numoutlets": 0,
      "patching_rect": [
-      1150,
-      885,
+      1200,
+      1175,
       70,
       22
      ],
@@ -1121,8 +1735,8 @@
      "numinlets": 0,
      "numoutlets": 1,
      "patching_rect": [
-      1230,
-      885,
+      1280,
+      1175,
       70,
       22
      ],
@@ -1140,9 +1754,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      905,
+      1205,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "0. setup: gpu backend, 5 m tank, still"
@@ -1156,7 +1770,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      905,
+      1205,
       24,
       24
      ],
@@ -1173,7 +1787,7 @@
      "numoutlets": 2,
      "patching_rect": [
       390,
-      905,
+      1205,
       90,
       22
      ],
@@ -1192,14 +1806,14 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      905,
+      1205,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset, info"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset, info"
     }
    },
    {
@@ -1210,9 +1824,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      961,
+      1235,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "1. still pool: should settle flat (density_ratio near 1)"
@@ -1226,7 +1840,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      961,
+      1235,
       24,
       24
      ],
@@ -1243,7 +1857,7 @@
      "numoutlets": 3,
      "patching_rect": [
       390,
-      961,
+      1235,
       90,
       22
      ],
@@ -1263,14 +1877,14 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      961,
+      1235,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -1281,7 +1895,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1140,
-      961,
+      1235,
       80,
       22
      ],
@@ -1299,7 +1913,7 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      991,
+      1261,
       640,
       22
      ],
@@ -1317,9 +1931,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1017,
+      1291,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "1b. same without the wall terms: sits lower, boils"
@@ -1333,7 +1947,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      1017,
+      1291,
       24,
       24
      ],
@@ -1350,7 +1964,7 @@
      "numoutlets": 3,
      "patching_rect": [
       390,
-      1017,
+      1291,
       90,
       22
      ],
@@ -1370,14 +1984,14 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1017,
+      1291,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, param wall_boundary 0, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param wall_boundary 0, reset"
     }
    },
    {
@@ -1388,7 +2002,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1140,
-      1017,
+      1291,
       80,
       22
      ],
@@ -1406,7 +2020,7 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1047,
+      1317,
       640,
       22
      ],
@@ -1424,9 +2038,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1073,
+      1347,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "2. surge: tilt the tank 30 deg at 5 s, level it at 8 s"
@@ -1440,7 +2054,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      1073,
+      1347,
       24,
       24
      ],
@@ -1457,7 +2071,7 @@
      "numoutlets": 5,
      "patching_rect": [
       390,
-      1073,
+      1347,
       90,
       22
      ],
@@ -1479,14 +2093,14 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1073,
+      1347,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -1497,7 +2111,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1140,
-      1073,
+      1347,
       80,
       22
      ],
@@ -1509,49 +2123,13 @@
    },
    {
     "box": {
-     "id": "sc3-d1",
-     "maxclass": "newobj",
-     "numinlets": 2,
-     "numoutlets": 1,
-     "patching_rect": [
-      1230,
-      1073,
-      80,
-      22
-     ],
-     "outlettype": [
-      "bang"
-     ],
-     "text": "delay 8000"
-    }
-   },
-   {
-    "box": {
-     "id": "sc3-d2",
-     "maxclass": "newobj",
-     "numinlets": 2,
-     "numoutlets": 1,
-     "patching_rect": [
-      1320,
-      1073,
-      80,
-      22
-     ],
-     "outlettype": [
-      "bang"
-     ],
-     "text": "delay 12000"
-    }
-   },
-   {
-    "box": {
      "id": "sc3-f0",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1103,
+      1373,
       640,
       22
      ],
@@ -1563,13 +2141,31 @@
    },
    {
     "box": {
+     "id": "sc3-d1",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1230,
+      1347,
+      80,
+      22
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "delay 8000"
+    }
+   },
+   {
+    "box": {
      "id": "sc3-f1",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1129,
+      1399,
       640,
       22
      ],
@@ -1581,13 +2177,31 @@
    },
    {
     "box": {
+     "id": "sc3-d2",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1320,
+      1347,
+      80,
+      22
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "delay 12000"
+    }
+   },
+   {
+    "box": {
      "id": "sc3-f2",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1155,
+      1425,
       640,
       22
      ],
@@ -1605,9 +2219,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1181,
+      1455,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "3. heavy sphere into the pool (needs the pool settled first)"
@@ -1621,7 +2235,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      1181,
+      1455,
       24,
       24
      ],
@@ -1638,7 +2252,7 @@
      "numoutlets": 4,
      "patching_rect": [
       390,
-      1181,
+      1455,
       90,
       22
      ],
@@ -1659,14 +2273,14 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1181,
+      1455,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -1677,7 +2291,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1140,
-      1181,
+      1455,
       80,
       22
      ],
@@ -1689,31 +2303,13 @@
    },
    {
     "box": {
-     "id": "sc4-d1",
-     "maxclass": "newobj",
-     "numinlets": 2,
-     "numoutlets": 1,
-     "patching_rect": [
-      1230,
-      1181,
-      80,
-      22
-     ],
-     "outlettype": [
-      "bang"
-     ],
-     "text": "delay 22000"
-    }
-   },
-   {
-    "box": {
      "id": "sc4-f0",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1211,
+      1481,
       640,
       22
      ],
@@ -1725,13 +2321,31 @@
    },
    {
     "box": {
+     "id": "sc4-d1",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1230,
+      1455,
+      80,
+      22
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "delay 22000"
+    }
+   },
+   {
+    "box": {
      "id": "sc4-f1",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1237,
+      1507,
       640,
       22
      ],
@@ -1749,9 +2363,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1263,
+      1537,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "3b. light sphere (ratio 0.4): floats"
@@ -1765,7 +2379,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      1263,
+      1537,
       24,
       24
      ],
@@ -1782,7 +2396,7 @@
      "numoutlets": 4,
      "patching_rect": [
       390,
-      1263,
+      1537,
       90,
       22
      ],
@@ -1803,14 +2417,14 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1263,
+      1537,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -1821,7 +2435,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1140,
-      1263,
+      1537,
       80,
       22
      ],
@@ -1833,31 +2447,13 @@
    },
    {
     "box": {
-     "id": "sc5-d1",
-     "maxclass": "newobj",
-     "numinlets": 2,
-     "numoutlets": 1,
-     "patching_rect": [
-      1230,
-      1263,
-      80,
-      22
-     ],
-     "outlettype": [
-      "bang"
-     ],
-     "text": "delay 22000"
-    }
-   },
-   {
-    "box": {
      "id": "sc5-f0",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1293,
+      1563,
       640,
       22
      ],
@@ -1869,13 +2465,31 @@
    },
    {
     "box": {
+     "id": "sc5-d1",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1230,
+      1537,
+      80,
+      22
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "delay 22000"
+    }
+   },
+   {
+    "box": {
      "id": "sc5-f1",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1319,
+      1589,
       640,
       22
      ],
@@ -1893,9 +2507,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1345,
+      1619,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "3c. three bodies: heavy sphere, light sphere, box"
@@ -1909,7 +2523,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      1345,
+      1619,
       24,
       24
      ],
@@ -1926,7 +2540,7 @@
      "numoutlets": 4,
      "patching_rect": [
       390,
-      1345,
+      1619,
       90,
       22
      ],
@@ -1947,14 +2561,14 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1345,
+      1619,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -1965,7 +2579,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1140,
-      1345,
+      1619,
       80,
       22
      ],
@@ -1977,13 +2591,31 @@
    },
    {
     "box": {
+     "id": "sc6-f0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      490,
+      1645,
+      640,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "body sphere 0.3 -0.8 1. 0. 3. 1, body sphere 0.3 0. 1. 0. 0.4 1, body box 0.3 0.2 0.15 0.8 1. 0. 1. 2"
+    }
+   },
+   {
+    "box": {
      "id": "sc6-d1",
      "maxclass": "newobj",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       1230,
-      1345,
+      1619,
       80,
       22
      ],
@@ -1995,31 +2627,13 @@
    },
    {
     "box": {
-     "id": "sc6-f0",
-     "maxclass": "message",
-     "numinlets": 2,
-     "numoutlets": 1,
-     "patching_rect": [
-      490,
-      1375,
-      640,
-      22
-     ],
-     "outlettype": [
-      ""
-     ],
-     "text": "body sphere 0.3 -0.8 1. 0. 3. 1, body sphere 0.3 0. 1. 0. 0.4 1, body box 0.3 0.2 0.15 0.8 1. 0. 1. 1"
-    }
-   },
-   {
-    "box": {
      "id": "sc6-f1",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1401,
+      1671,
       640,
       22
      ],
@@ -2037,9 +2651,9 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1427,
+      1701,
       330,
-      34
+      28
      ],
      "outlettype": [],
      "text": "4. splashy: viscosity 0.05, does not settle"
@@ -2053,7 +2667,7 @@
      "numoutlets": 1,
      "patching_rect": [
       355,
-      1427,
+      1701,
       24,
       24
      ],
@@ -2070,7 +2684,7 @@
      "numoutlets": 2,
      "patching_rect": [
       390,
-      1427,
+      1701,
       90,
       22
      ],
@@ -2089,14 +2703,158 @@
      "numoutlets": 1,
      "patching_rect": [
       490,
-      1427,
+      1701,
       640,
       22
      ],
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 0, backend gpu, param viscosity 0.05, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param viscosity 0.05, reset"
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-l",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      20,
+      1731,
+      330,
+      28
+     ],
+     "outlettype": [],
+     "text": "5. duck pond: light ducks on a calm pool, then a surge"
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-b",
+     "maxclass": "button",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      355,
+      1731,
+      24,
+      24
+     ],
+     "outlettype": [
+      "bang"
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-t",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 4,
+     "patching_rect": [
+      390,
+      1731,
+      90,
+      22
+     ],
+     "outlettype": [
+      "bang",
+      "bang",
+      "bang",
+      "bang"
+     ],
+     "text": "t b b b b "
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-m",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      490,
+      1731,
+      640,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param object_density 0.3, reset"
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-d0",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1140,
+      1731,
+      80,
+      22
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "delay 6000"
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-f0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      490,
+      1757,
+      640,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "tilt 20. 0."
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-d1",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1230,
+      1731,
+      80,
+      22
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "delay 8000"
+    }
+   },
+   {
+    "box": {
+     "id": "sc8-f1",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      490,
+      1783,
+      640,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "tilt 0. 0."
     }
    },
    {
@@ -2107,7 +2865,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1488,
+      1818,
       400,
       20
      ],
@@ -2123,7 +2881,7 @@
      "numoutlets": 1,
      "patching_rect": [
       20,
-      1513,
+      1843,
       24,
       24
      ],
@@ -2141,7 +2899,7 @@
      "numoutlets": 1,
      "patching_rect": [
       55,
-      1513,
+      1843,
       80,
       22
      ],
@@ -2159,7 +2917,7 @@
      "numoutlets": 1,
      "patching_rect": [
       145,
-      1513,
+      1843,
       40,
       22
      ],
@@ -2678,6 +3436,30 @@
    {
     "patchline": {
      "source": [
+      "cam-a",
+      0
+     ],
+     "destination": [
+      "camW",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "cam-b",
+      0
+     ],
+     "destination": [
+      "camW",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
       "fc",
       1
      ],
@@ -2718,6 +3500,18 @@
       0
      ],
      "destination": [
+      "duckM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rpos",
+      0
+     ],
+     "destination": [
       "mult",
       0
      ]
@@ -2730,8 +3524,56 @@
       1
      ],
      "destination": [
-      "mult2",
+      "bsM",
       0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rpos",
+      1
+     ],
+     "destination": [
+      "bsD",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rpos",
+      2
+     ],
+     "destination": [
+      "bbM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rpos",
+      2
+     ],
+     "destination": [
+      "bbD",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rrot",
+      0
+     ],
+     "destination": [
+      "duckM",
+      1
      ]
     }
    },
@@ -2754,8 +3596,56 @@
       1
      ],
      "destination": [
-      "mult2",
+      "bsM",
       1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rrot",
+      1
+     ],
+     "destination": [
+      "bsD",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rrot",
+      2
+     ],
+     "destination": [
+      "bbM",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rrot",
+      2
+     ],
+     "destination": [
+      "bbD",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rscl",
+      0
+     ],
+     "destination": [
+      "duckM",
+      2
      ]
     }
    },
@@ -2778,8 +3668,392 @@
       1
      ],
      "destination": [
-      "mult2",
+      "bsM",
       2
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rscl",
+      1
+     ],
+     "destination": [
+      "bsD",
+      2
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rscl",
+      2
+     ],
+     "destination": [
+      "bbM",
+      2
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "rscl",
+      2
+     ],
+     "destination": [
+      "bbD",
+      2
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "t-duck",
+      0
+     ],
+     "destination": [
+      "duckM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "t-cone",
+      0
+     ],
+     "destination": [
+      "duckM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "duckR",
+      0
+     ],
+     "destination": [
+      "duckV",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "depthR",
+      0
+     ],
+     "destination": [
+      "shape",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx",
+      0
+     ],
+     "destination": [
+      "bsM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx0",
+      0
+     ],
+     "destination": [
+      "bsM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx",
+      0
+     ],
+     "destination": [
+      "bbM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx0",
+      0
+     ],
+     "destination": [
+      "bbM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx",
+      0
+     ],
+     "destination": [
+      "bsV",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx0",
+      0
+     ],
+     "destination": [
+      "bsV",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx",
+      0
+     ],
+     "destination": [
+      "bbV",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "wfx0",
+      0
+     ],
+     "destination": [
+      "bbV",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      4
+     ],
+     "destination": [
+      "iso",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "isoT",
+      0
+     ],
+     "destination": [
+      "isoP",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "isoP",
+      0
+     ],
+     "destination": [
+      "iso",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "vpT",
+      0
+     ],
+     "destination": [
+      "vpP",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "vpP",
+      0
+     ],
+     "destination": [
+      "vp",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fa",
+      0
+     ],
+     "destination": [
+      "faP",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "faP",
+      0
+     ],
+     "destination": [
+      "shade",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "ovl1",
+      0
+     ],
+     "destination": [
+      "shade",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "ovl0",
+      0
+     ],
+     "destination": [
+      "shade",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lb",
+      0
+     ],
+     "destination": [
+      "ovl1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lb",
+      0
+     ],
+     "destination": [
+      "one",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lb",
+      0
+     ],
+     "destination": [
+      "fa0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "one",
+      0
+     ],
+     "destination": [
+      "isoT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "one",
+      0
+     ],
+     "destination": [
+      "vpT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fa0",
+      0
+     ],
+     "destination": [
+      "fa",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lb",
+      0
+     ],
+     "destination": [
+      "duckR",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lb",
+      0
+     ],
+     "destination": [
+      "depthR",
+      0
      ]
     }
    },
@@ -3703,6 +4977,150 @@
      ],
      "destination": [
       "stopm",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-b",
+      0
+     ],
+     "destination": [
+      "sc8-t",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-t",
+      0
+     ],
+     "destination": [
+      "sc8-m",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-m",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-t",
+      3
+     ],
+     "destination": [
+      "stopm",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-t",
+      1
+     ],
+     "destination": [
+      "sc8-d0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "stopr",
+      0
+     ],
+     "destination": [
+      "sc8-d0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-d0",
+      0
+     ],
+     "destination": [
+      "sc8-f0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-f0",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-t",
+      2
+     ],
+     "destination": [
+      "sc8-d1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "stopr",
+      0
+     ],
+     "destination": [
+      "sc8-d1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-d1",
+      0
+     ],
+     "destination": [
+      "sc8-f1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "sc8-f1",
+      0
+     ],
+     "destination": [
+      "fc",
       0
      ]
     }

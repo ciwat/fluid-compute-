@@ -664,7 +664,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.videoplane fcs_world @scale 1.78 1. 1. @position 0. 0. 0."
+     "text": "jit.gl.videoplane fcs_world @transform_reset 2 @depth_enable 0 @blend_enable 1 @layer 10"
     }
    },
    {
