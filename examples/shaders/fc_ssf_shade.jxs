@@ -25,6 +25,9 @@
 	<param name="skyhor" type="vec3" default="0.75 0.85 0.95" />
 	<param name="objcol" type="vec3" default="1.0 0.82 0.1" />
 	<param name="lightdir" type="vec3" default="0.4 0.7 0.6" />
+	<param name="camright" type="vec3" default="1.0 0.0 0.0" />
+	<param name="camup" type="vec3" default="0.0 1.0 0.0" />
+	<param name="camback" type="vec3" default="0.0 0.0 1.0" />
 	<param name="alphaout" type="int" default="0" />
 	<param name="fluidalpha" type="float" default="0.75" />
 	<language name="glsl" version="1.5">
@@ -53,6 +56,9 @@
 		<bind param="skyhor" program="fp" />
 		<bind param="objcol" program="fp" />
 		<bind param="lightdir" program="fp" />
+		<bind param="camright" program="fp" />
+		<bind param="camup" program="fp" />
+		<bind param="camback" program="fp" />
 		<bind param="alphaout" program="fp" />
 		<bind param="fluidalpha" program="fp" />
 		<program name="vp" type="vertex">
@@ -98,7 +104,10 @@ uniform vec3 bg;
 uniform vec3 skyzen;
 uniform vec3 skyhor;
 uniform vec3 objcol;
-uniform vec3 lightdir;
+uniform vec3 lightdir;     // world space
+uniform vec3 camright;     // camera axes in world space (identity: camera looking down -z)
+uniform vec3 camup;
+uniform vec3 camback;
 uniform int alphaout;     // 1: overlay mode, empty and object pixels transparent, fluid partly see-through
 uniform float fluidalpha; // fluid opacity in overlay mode (Fresnel and thickness raise it)
 
@@ -150,7 +159,7 @@ void main(){
     if (view == 3) { outColor = vec4(vec3(clamp(th / thickmax, 0.0, 1.0)), 1.0); return; }
     vec3 P = vpos(un, dc);
     vec3 V = normalize(-P);
-    vec3 L = normalize(lightdir);
+    vec3 L = normalize(vec3(dot(lightdir, camright), dot(lightdir, camup), dot(lightdir, camback)));  // into view space
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(n, H), 0.0), shininess) * specint;
     if (useObj && alphaout == 1 && view == 0) { outColor = vec4(0.0); return; }  // the real object shows through
@@ -161,7 +170,8 @@ void main(){
     float nv = clamp(dot(n, V), 0.0, 1.0);
     float fres = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
     vec3 R = reflect(-V, n);
-    vec3 sky = mix(skyhor, skyzen, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
+    float upness = R.x * camright.y + R.y * camup.y + R.z * camback.y;  // world-space height of the reflection
+    vec3 sky = mix(skyhor, skyzen, clamp(upness * 0.5 + 0.5, 0.0, 1.0));
     vec3 trans = exp(-absorb * th * absorbcol);
     vec3 body = bg * trans + watercol * (vec3(1.0) - trans);
     vec3 col = mix(body, sky, fres) + vec3(spec);

@@ -83,6 +83,7 @@ shade_params = ['<param name="tex0" type="int" default="0" />', '<param name="te
     V3("absorbcol", "0.55 0.15 0.06"), V3("watercol", "0.04 0.22 0.36"), V3("bg", "0.04 0.05 0.07"),
     V3("skyzen", "0.35 0.55 0.85"), V3("skyhor", "0.75 0.85 0.95"), V3("objcol", "1.0 0.82 0.1"),
     V3("lightdir", "0.4 0.7 0.6"),
+    V3("camright", "1.0 0.0 0.0"), V3("camup", "0.0 1.0 0.0"), V3("camback", "0.0 0.0 1.0"),
     '<param name="alphaout" type="int" default="0" />', F1("fluidalpha", "0.75")]
 shade_names = [p.split('"')[1] for p in shade_params]
 files["fc_ssf_shade.jxs"] = g.jxs("fc_ssf_shade",
@@ -111,7 +112,10 @@ uniform vec3 bg;
 uniform vec3 skyzen;
 uniform vec3 skyhor;
 uniform vec3 objcol;
-uniform vec3 lightdir;
+uniform vec3 lightdir;     // world space
+uniform vec3 camright;     // camera axes in world space (identity: camera looking down -z)
+uniform vec3 camup;
+uniform vec3 camback;
 uniform int alphaout;     // 1: overlay mode, empty and object pixels transparent, fluid partly see-through
 uniform float fluidalpha; // fluid opacity in overlay mode (Fresnel and thickness raise it)
 
@@ -163,7 +167,7 @@ void main(){{
     if (view == 3) {{ outColor = vec4(vec3(clamp(th / thickmax, 0.0, 1.0)), 1.0); return; }}
     vec3 P = vpos(un, dc);
     vec3 V = normalize(-P);
-    vec3 L = normalize(lightdir);
+    vec3 L = normalize(vec3(dot(lightdir, camright), dot(lightdir, camup), dot(lightdir, camback)));  // into view space
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(n, H), 0.0), shininess) * specint;
     if (useObj && alphaout == 1 && view == 0) {{ outColor = vec4(0.0); return; }}  // the real object shows through
@@ -174,7 +178,8 @@ void main(){{
     float nv = clamp(dot(n, V), 0.0, 1.0);
     float fres = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
     vec3 R = reflect(-V, n);
-    vec3 sky = mix(skyhor, skyzen, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
+    float upness = R.x * camright.y + R.y * camup.y + R.z * camback.y;  // world-space height of the reflection
+    vec3 sky = mix(skyhor, skyzen, clamp(upness * 0.5 + 0.5, 0.0, 1.0));
     vec3 trans = exp(-absorb * th * absorbcol);
     vec3 body = bg * trans + watercol * (vec3(1.0) - trans);
     vec3 col = mix(body, sky, fres) + vec3(spec);

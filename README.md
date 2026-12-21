@@ -222,3 +222,21 @@ A GitHub Actions workflow runs the portable tests on Ubuntu (also checking the g
 fluid involved. Instance matrices go to its left inlet as `position_matrix`, `rotate_matrix` and
 `scale_matrix` messages (`tools/patch_fixes.py`); it has only two inlets unless its second argument says
 otherwise. `fluid.compute` runs every message on Max's main thread, because the solver is single-threaded.
+
+## Power-law fluids, pouring, stirring and the moving camera
+
+| Message | Effect |
+| --- | --- |
+| `param flow_index N` | 1 = Newtonian; below 1 thins under shear (paint); above 1 thickens (oobleck) |
+| `param shear_ref S` | shear rate (1/s) at which the apparent viscosity equals `viscosity` (default 5) |
+| `param visc_min A`, `param visc_max B` | limits on the multiplier applied to `viscosity` (default 0.1, 10) |
+| `pour X Y Z VX VY VZ RADIUS` / `pour off` | stream from a nozzle. The particle count is fixed, so particles are taken from the pool in index order |
+| `stirrer X Z RADIUS` / `stirrer off` | vertical rod that pushes fluid; send its new position every frame. Rigid bodies pass through it |
+
+A thickening fluid needs short substeps: the solver raises the substep count up to `param substeps`, and
+caps the apparent viscosity at what the substep can integrate stably. This is a viscosity model only, so
+oobleck resists and drags but does not jam into a true solid.
+
+`examples/fluid_play.maxpat` has scenes, looks and camera moves. `examples/fc_director.js` (keep it next
+to the patch) drives the orbit / path camera, rod and rocking, and passes the camera axes to
+`fc_ssf_shade.jxs` so normals, reflections and light stay correct as the camera moves.
