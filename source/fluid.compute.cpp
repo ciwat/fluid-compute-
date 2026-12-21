@@ -426,6 +426,39 @@ static void fluid_compute_gridsize(t_fluid_compute* x, t_atom_long nx, t_atom_lo
     for (int a = 0; a < 3; ++a) x->grid_dim[a] = static_cast<long>(v[a]);
 }
 
+// body sphere RADIUS X Y Z RATIO [SHAPE]
+// body box HX HY HZ X Y Z RATIO [SHAPE]
+// RATIO is the body's density divided by the fluid's (below 1 floats, above 1 sinks).
+static void fluid_compute_body(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    const char* usage = "fluid.compute: body sphere RADIUS X Y Z RATIO [SHAPE]  or  body box HX HY HZ X Y Z RATIO [SHAPE]";
+    if (argc < 1 || atom_gettype(argv) != A_SYM) { object_error((t_object*)x, "%s", usage); return; }
+    const std::string kind = atom_getsym(argv)->s_name;
+    const long need = kind == "sphere" ? 5 : (kind == "box" ? 7 : -1);
+    if (need < 0 || argc < 1 + need || argc > 2 + need) { object_error((t_object*)x, "%s", usage); return; }
+    float v[7] = {0, 0, 0, 0, 0, 0, 0};
+    for (long i = 0; i < need; ++i) {
+        const long type = atom_gettype(argv + 1 + i);
+        if (type != A_FLOAT && type != A_LONG) { object_error((t_object*)x, "%s", usage); return; }
+        v[i] = static_cast<float>(atom_getfloat(argv + 1 + i));
+    }
+    t_atom_long shape = 0;
+    if (argc == 2 + need) {
+        if (atom_gettype(argv + 1 + need) != A_LONG || atom_getlong(argv + 1 + need) < 0) { object_error((t_object*)x, "%s", usage); return; }
+        shape = atom_getlong(argv + 1 + need);
+    }
+    const bool ok = kind == "sphere"
+        ? x->system->add_body_sphere(v[0], v[1], v[2], v[3], v[4], static_cast<std::uint32_t>(shape))
+        : x->system->add_body_box(v[0], v[1], v[2], v[3], v[4], v[5], v[6], static_cast<std::uint32_t>(shape));
+    if (!ok)
+        object_error((t_object*)x, "fluid.compute: could not add the body (sizes must be positive, the shape must be below %u "
+                                   "and the backend must be cpu)", x->system->shape_count());
+}
+
+static void fluid_compute_clearbodies(t_fluid_compute* x) {
+    if (x && x->system) x->system->clear_bodies();
+}
+
 static void fluid_compute_info(t_fluid_compute* x) {
     if (!x || !x->system) return;
     const FluidStepStats& st = x->system->stats();
@@ -438,6 +471,8 @@ static void fluid_compute_info(t_fluid_compute* x) {
     fluid_compute_status(x, "objects", 1, &a);
     atom_setlong(&a, static_cast<t_atom_long>(x->system->shape_count()));
     fluid_compute_status(x, "shapes", 1, &a);
+    atom_setlong(&a, static_cast<t_atom_long>(x->system->body_count()));
+    fluid_compute_status(x, "bodies", 1, &a);
     atom_setlong(&a, static_cast<t_atom_long>(st.substeps));
     fluid_compute_status(x, "substeps", 1, &a);
     fluid_compute_status_float(x, "max_speed", st.max_speed);
@@ -451,7 +486,7 @@ static void fluid_compute_info(t_fluid_compute* x) {
 static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, char* s) {
     if (m == ASSIST_INLET) {
         snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, instances, "
-                         "objects, shapes, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, emit, info");
+                         "objects, shapes, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, body, clearbodies, emit, info");
         return;
     }
     switch (a) {
@@ -523,6 +558,8 @@ C74_EXPORT void ext_main(void*) {
     class_addmethod(c, (method)fluid_compute_gravity, "gravity", A_FLOAT, A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_bounds, "bounds", A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_tilt, "tilt", A_FLOAT, A_FLOAT, A_DEFFLOAT, 0);
+    class_addmethod(c, (method)fluid_compute_body, "body", A_GIMME, 0);
+    class_addmethod(c, (method)fluid_compute_clearbodies, "clearbodies", 0);
     class_addmethod(c, (method)fluid_compute_grid, "grid", A_LONG, 0);
     class_addmethod(c, (method)fluid_compute_gridrange, "gridrange", A_FLOAT, A_FLOAT, 0);
     class_addmethod(c, (method)fluid_compute_gridsize, "gridsize", A_LONG, A_LONG, A_LONG, 0);

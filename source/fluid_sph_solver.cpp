@@ -36,6 +36,48 @@ void parallel_for(std::size_t n, unsigned threads, Fn&& fn) {
     for (auto& w : workers) w.join();
 }
 
+constexpr std::uint32_t kNoBody = 0xFFFFFFFFu;
+
+struct Mat3 { float m[9]; };  // row-major
+
+Mat3 mat_from_quat(float x, float y, float z, float w) {
+    return {{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+             2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+             2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+}
+Mat3 mat_mul(const Mat3& a, const Mat3& b) {
+    Mat3 r;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            r.m[3 * i + j] = a.m[3 * i] * b.m[j] + a.m[3 * i + 1] * b.m[3 + j] + a.m[3 * i + 2] * b.m[6 + j];
+    return r;
+}
+Mat3 mat_transpose(const Mat3& a) {
+    return {{a.m[0], a.m[3], a.m[6], a.m[1], a.m[4], a.m[7], a.m[2], a.m[5], a.m[8]}};
+}
+FluidVec3 mat_apply(const Mat3& a, const FluidVec3& v) {
+    return {a.m[0] * v.x + a.m[1] * v.y + a.m[2] * v.z, a.m[3] * v.x + a.m[4] * v.y + a.m[5] * v.z,
+            a.m[6] * v.x + a.m[7] * v.y + a.m[8] * v.z};
+}
+// Inverse of a symmetric positive definite matrix; false if (near) singular.
+bool mat_inverse(const Mat3& a, Mat3& out) {
+    const double A = a.m[0], B = a.m[1], C = a.m[2], D = a.m[3], E = a.m[4], F = a.m[5], G = a.m[6], H = a.m[7], I = a.m[8];
+    const double c00 = E * I - F * H, c01 = F * G - D * I, c02 = D * H - E * G;
+    const double det = A * c00 + B * c01 + C * c02;
+    if (!(std::abs(det) > 1.0e-30) || !std::isfinite(det)) return false;
+    const double inv = 1.0 / det;
+    out = {{static_cast<float>(c00 * inv), static_cast<float>((C * H - B * I) * inv), static_cast<float>((B * F - C * E) * inv),
+            static_cast<float>(c01 * inv), static_cast<float>((A * I - C * G) * inv), static_cast<float>((C * D - A * F) * inv),
+            static_cast<float>(c02 * inv), static_cast<float>((B * G - A * H) * inv), static_cast<float>((A * E - B * D) * inv)}};
+    return true;
+}
+
+struct Body {
+    std::vector<FluidVec3> local;  // samples about the centre of mass, body frame
+    Mat3 inertia{};                // body frame
+    Mat3 inv_inertia{};
+};
+
 class CpuFluidSolver final : public IFluidSolver {
 public:
     explicit CpuFluidSolver(const FluidSPHConfig& c) { set_config(c); }
@@ -49,6 +91,10 @@ public:
 
     void set_particles(std::vector<FluidParticle> p) override {
         particles_ = std::move(p);
+        bodies_.clear();
+        body_states_.clear();
+        body_of_.clear();
+        fluid_count_ = particles_.size();
         render_.assign(particles_.size(), FluidRenderState{});
         max_speed_ = 0.0f;
         stats_ = FluidStepStats{};
@@ -80,6 +126,76 @@ public:
         out.resize(particles_.size());
         for (std::size_t i = 0; i < particles_.size(); ++i)
             out[i] = {particles_[i].px, particles_[i].py, particles_[i].pz};
+    }
+
+    // ---- rigid bodies ----
+    bool add_body(const FluidBodyDesc& d) override {
+        const std::size_t n = d.samples.size();
+        if (n == 0 || n > kFluidMaxBodySamples || particles_.size() + n > 4000000) return false;
+        if (!(d.spacing > 0.0f) || !std::isfinite(d.spacing) || !std::isfinite(d.density_ratio)) return false;
+        const FluidVec3 pv[3] = {d.position, d.velocity, d.omega};
+        for (const auto& v : pv)
+            if (!std::isfinite(v.x + v.y + v.z)) return false;
+        double cx = 0, cy = 0, cz = 0;
+        for (const auto& s : d.samples) {
+            if (!std::isfinite(s.x + s.y + s.z)) return false;
+            cx += s.x; cy += s.y; cz += s.z;
+        }
+        cx /= n; cy /= n; cz /= n;
+        float qn = std::sqrt(d.qx * d.qx + d.qy * d.qy + d.qz * d.qz + d.qw * d.qw);
+        if (!std::isfinite(qn) || qn < 1.0e-6f) qn = 0.0f;
+
+        Body body;
+        body.local.reserve(n);
+        for (const auto& s : d.samples)
+            body.local.push_back({static_cast<float>(s.x - cx), static_cast<float>(s.y - cy), static_cast<float>(s.z - cz)});
+        const float ratio = std::clamp(d.density_ratio, kFluidMinBodyRatio, kFluidMaxBodyRatio);
+        const double volume = static_cast<double>(n) * d.spacing * d.spacing * d.spacing;
+        const double mass = ratio * config_.rest_density * volume;
+        const double ms = mass / static_cast<double>(n);  // mass per sample for the inertia sum
+        double I[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+        for (const auto& r : body.local) {
+            const double r2 = double(r.x) * r.x + double(r.y) * r.y + double(r.z) * r.z;
+            const double v[3] = {r.x, r.y, r.z};
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) I[3 * i + j] += ms * ((i == j ? r2 : 0.0) - v[i] * v[j]);
+        }
+        const double self = ms * double(d.spacing) * d.spacing / 6.0 * static_cast<double>(n);  // each sample is a small cube
+        for (int i = 0; i < 3; ++i) I[4 * i] += self;
+        for (int i = 0; i < 9; ++i) body.inertia.m[i] = static_cast<float>(I[i]);
+        if (!mat_inverse(body.inertia, body.inv_inertia)) return false;
+
+        FluidBodyState st;
+        st.px = d.position.x; st.py = d.position.y; st.pz = d.position.z;
+        st.vx = d.velocity.x; st.vy = d.velocity.y; st.vz = d.velocity.z;
+        st.wx = d.omega.x; st.wy = d.omega.y; st.wz = d.omega.z;
+        if (qn > 0.0f) { st.qx = d.qx / qn; st.qy = d.qy / qn; st.qz = d.qz / qn; st.qw = d.qw / qn; }
+        st.mass = static_cast<float>(mass);
+        st.first = static_cast<std::uint32_t>(particles_.size());
+        st.count = static_cast<std::uint32_t>(n);
+
+        if (body_of_.size() != particles_.size()) body_of_.assign(particles_.size(), kNoBody);
+        const auto index = static_cast<std::uint32_t>(bodies_.size());
+        particles_.resize(particles_.size() + n);
+        render_.resize(particles_.size());
+        body_of_.resize(particles_.size(), index);
+        for (std::size_t i = 0; i < n; ++i) render_[st.first + i].flags = kFluidFlagActive | kFluidFlagBody;
+        bodies_.push_back(std::move(body));
+        body_states_.push_back(st);
+        write_body_samples(index);
+        return true;
+    }
+
+    void clear_bodies() override {
+        particles_.resize(fluid_count_);
+        render_.resize(fluid_count_);
+        body_of_.clear();
+        bodies_.clear();
+        body_states_.clear();
+    }
+    const std::vector<FluidBodyState>& bodies() const noexcept override { return body_states_; }
+    std::uint32_t body_particle_count() const noexcept override {
+        return static_cast<std::uint32_t>(particles_.size() - fluid_count_);
     }
 
     void step(float dt) override {
@@ -193,7 +309,16 @@ private:
                         sum += q * q * q;
                     }
                 });
-                const float rho = std::max(sum * mass * d_.poly6, rest * 1.0e-4f);
+                float rho_sum = sum * mass * d_.poly6;
+                if (config_.wall_boundary) {
+                    const float pos[3] = {pi.px, pi.py, pi.pz};
+                    for (int a = 0; a < 3; ++a) {
+                        const float dlo = pos[a] - config_.bounds_min, dhi = config_.bounds_max - pos[a];
+                        if (dlo < h) rho_sum += rest * fluid_wall_density_fraction(dlo, h);
+                        if (dhi < h) rho_sum += rest * fluid_wall_density_fraction(dhi, h);
+                    }
+                }
+                const float rho = std::max(rho_sum, rest * 1.0e-4f);
                 float pressure = d_.stiffness * (rho / rest - 1.0f);
                 if (config_.clamp_negative_pressure) pressure = std::max(pressure, 0.0f);
                 sorted_[k].density = rho;
@@ -207,7 +332,9 @@ private:
         parallel_for(n, threads, [&](std::size_t b, std::size_t e, unsigned) {
             for (std::size_t k = b; k < e; ++k) {
                 const FluidParticle& pi = sorted_[k];
-                float ax = config_.gravity_x, ay = config_.gravity_y, az = config_.gravity_z;
+                const bool is_body = !bodies_.empty() && body_of_[order_[k]] != kNoBody;
+                float ax = is_body ? 0.0f : config_.gravity_x, ay = is_body ? 0.0f : config_.gravity_y,
+                      az = is_body ? 0.0f : config_.gravity_z;  // a body feels gravity as a whole, not per sample
                 const FluidRenderState& rs = render_[order_[k]];
                 const bool is_object = (rs.flags & kFluidFlagObject) != 0u;
                 const bool spin = config_.spin_response > 0.0f && is_object;
@@ -239,6 +366,17 @@ private:
                     ay += visc * (pj.vy - pi.vy);
                     az += visc * (pj.vz - pi.vz);
                 });
+                if (config_.wall_boundary && pi.pressure > 0.0f) {
+                    // Pressure of the virtual fluid beyond each wall, mirrored from this particle.
+                    const float pf = rest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (rest * rest));
+                    const float pos[3] = {pi.px, pi.py, pi.pz};
+                    float* acc[3] = {&ax, &ay, &az};
+                    for (int a = 0; a < 3; ++a) {
+                        const float dlo = pos[a] - config_.bounds_min, dhi = config_.bounds_max - pos[a];
+                        if (dlo < h) *acc[a] += pf * fluid_wall_force_factor(dlo, h);
+                        if (dhi < h) *acc[a] -= pf * fluid_wall_force_factor(dhi, h);
+                    }
+                }
                 accel_[3 * k] = ax; accel_[3 * k + 1] = ay; accel_[3 * k + 2] = az;
                 if (spin) {
                     const float scale = mass / rhoi;
@@ -249,11 +387,22 @@ private:
 
         // Pass 3: integrate, collide with the box, scatter back to user order.
         partials_.assign(threads, Partial{});
+        if (!bodies_.empty()) body_acc_.assign(3 * n, 0.0f);
         const float vmax = config_.sound_speed;  // safety clamp on |v|
         parallel_for(n, threads, [&](std::size_t b, std::size_t e, unsigned c) {
             Partial local;
             for (std::size_t k = b; k < e; ++k) {
                 FluidParticle p = sorted_[k];
+                if (!bodies_.empty() && body_of_[order_[k]] != kNoBody) {
+                    // Body sample: keep its fluid acceleration for the rigid-body step and
+                    // leave position and velocity to the body.
+                    const std::size_t u = order_[k];
+                    body_acc_[3 * u] = accel_[3 * k]; body_acc_[3 * u + 1] = accel_[3 * k + 1]; body_acc_[3 * u + 2] = accel_[3 * k + 2];
+                    local.max_speed = std::max(local.max_speed, std::min(std::sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz), vmax));
+                    local.density_sum += p.density;
+                    particles_[u] = p;
+                    continue;
+                }
                 p.vx += accel_[3 * k] * dt; p.vy += accel_[3 * k + 1] * dt; p.vz += accel_[3 * k + 2] * dt;
                 const float speed = std::sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
                 if (speed > vmax) {
@@ -283,6 +432,8 @@ private:
             partials_[c] = local;
         });
 
+        if (!bodies_.empty()) integrate_bodies(dt);
+
         float max_speed = 0.0f;
         double density_sum = 0.0;
         for (const auto& pt : partials_) {  // fixed order => deterministic
@@ -294,6 +445,104 @@ private:
         stats_.mean_density_ratio = static_cast<float>(density_sum / static_cast<double>(n) / rest);
     }
 
+    // Places a body's sample particles from its current state.
+    void write_body_samples(std::size_t b) {
+        const FluidBodyState& st = body_states_[b];
+        const Mat3 R = mat_from_quat(st.qx, st.qy, st.qz, st.qw);
+        const auto& local = bodies_[b].local;
+        for (std::size_t i = 0; i < local.size(); ++i) {
+            const FluidVec3 r = mat_apply(R, local[i]);
+            FluidParticle& p = particles_[st.first + i];
+            p.px = st.px + r.x; p.py = st.py + r.y; p.pz = st.pz + r.z;
+            p.vx = st.vx + st.wy * r.z - st.wz * r.y;
+            p.vy = st.vy + st.wz * r.x - st.wx * r.z;
+            p.vz = st.vz + st.wx * r.y - st.wy * r.x;
+        }
+    }
+
+    // One rigid-body step from the fluid forces gathered in body_acc_ (acceleration of each
+    // sample from pressure and viscosity only; gravity acts on the body as a whole).
+    void integrate_bodies(float dt) {
+        const float m = d_.mass;
+        const float vmax_w = kFluidMaxSpin;
+        for (std::size_t b = 0; b < bodies_.size(); ++b) {
+            FluidBodyState& st = body_states_[b];
+            const Body& body = bodies_[b];
+            const Mat3 R = mat_from_quat(st.qx, st.qy, st.qz, st.qw);
+            double fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0;
+            for (std::size_t i = 0; i < body.local.size(); ++i) {  // fixed order => deterministic
+                const std::size_t u = st.first + i;
+                const FluidVec3 r = mat_apply(R, body.local[i]);
+                const double ax = double(m) * body_acc_[3 * u], ay = double(m) * body_acc_[3 * u + 1], az = double(m) * body_acc_[3 * u + 2];
+                fx += ax; fy += ay; fz += az;
+                tx += r.y * az - r.z * ay; ty += r.z * ax - r.x * az; tz += r.x * ay - r.y * ax;
+            }
+            const float inv_mass = 1.0f / st.mass;
+            st.vx += (config_.gravity_x + static_cast<float>(fx) * inv_mass) * dt;
+            st.vy += (config_.gravity_y + static_cast<float>(fy) * inv_mass) * dt;
+            st.vz += (config_.gravity_z + static_cast<float>(fz) * inv_mass) * dt;
+
+            const Mat3 Rt = mat_transpose(R);
+            const Mat3 Iw = mat_mul(mat_mul(R, body.inertia), Rt);
+            const Mat3 Iinv = mat_mul(mat_mul(R, body.inv_inertia), Rt);
+            const FluidVec3 w{st.wx, st.wy, st.wz};
+            const FluidVec3 Iww = mat_apply(Iw, w);
+            const FluidVec3 gyro{w.y * Iww.z - w.z * Iww.y, w.z * Iww.x - w.x * Iww.z, w.x * Iww.y - w.y * Iww.x};
+            const FluidVec3 alpha = mat_apply(Iinv, {static_cast<float>(tx) - gyro.x, static_cast<float>(ty) - gyro.y,
+                                                      static_cast<float>(tz) - gyro.z});
+            st.wx += alpha.x * dt; st.wy += alpha.y * dt; st.wz += alpha.z * dt;
+            const float wlen = std::sqrt(st.wx * st.wx + st.wy * st.wy + st.wz * st.wz);
+            if (wlen > vmax_w) { const float s = vmax_w / wlen; st.wx *= s; st.wy *= s; st.wz *= s; }
+
+            st.px += st.vx * dt; st.py += st.vy * dt; st.pz += st.vz * dt;
+            const float angle = wlen > 0.0f ? std::min(wlen, vmax_w) * dt : 0.0f;
+            if (angle > 0.0f) {  // q = dq * q, an exact axis-angle step
+                const float s = std::sin(0.5f * angle) / std::max(wlen, 1.0e-12f), c = std::cos(0.5f * angle);
+                const float dx = st.wx * s, dy = st.wy * s, dz = st.wz * s;
+                const float nx = c * st.qx + dx * st.qw + dy * st.qz - dz * st.qy;
+                const float ny = c * st.qy - dx * st.qz + dy * st.qw + dz * st.qx;
+                const float nz = c * st.qz + dx * st.qy - dy * st.qx + dz * st.qw;
+                const float nw = c * st.qw - dx * st.qx - dy * st.qy - dz * st.qz;
+                const float inv = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
+                st.qx = nx * inv; st.qy = ny * inv; st.qz = nz * inv; st.qw = nw * inv;
+            }
+
+            // Keep every sample inside the box: shift the whole body, bounce its velocity.
+            const Mat3 R2 = mat_from_quat(st.qx, st.qy, st.qz, st.qw);
+            float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+            for (const auto& l : body.local) {
+                const FluidVec3 r = mat_apply(R2, l);
+                lo[0] = std::min(lo[0], r.x); hi[0] = std::max(hi[0], r.x);
+                lo[1] = std::min(lo[1], r.y); hi[1] = std::max(hi[1], r.y);
+                lo[2] = std::min(lo[2], r.z); hi[2] = std::max(hi[2], r.z);
+            }
+            float* pos[3] = {&st.px, &st.py, &st.pz};
+            float* vel[3] = {&st.vx, &st.vy, &st.vz};
+            bool contact = false;
+            for (int a = 0; a < 3; ++a) {
+                if (*pos[a] + lo[a] < config_.bounds_min) {
+                    *pos[a] = config_.bounds_min - lo[a];
+                    if (*vel[a] < 0.0f) *vel[a] = -*vel[a] * config_.restitution;
+                    contact = true;
+                } else if (*pos[a] + hi[a] > config_.bounds_max) {
+                    *pos[a] = config_.bounds_max - hi[a];
+                    if (*vel[a] > 0.0f) *vel[a] = -*vel[a] * config_.restitution;
+                    contact = true;
+                }
+            }
+            if (contact) { st.wx *= 0.95f; st.wy *= 0.95f; st.wz *= 0.95f; }  // crude wall friction on spin
+
+            const float finite = st.px + st.py + st.pz + st.vx + st.vy + st.vz + st.wx + st.wy + st.wz + st.qx + st.qy + st.qz + st.qw;
+            if (!std::isfinite(finite)) {  // a diverged body restarts at rest in the middle of the box
+                const float mid = 0.5f * (config_.bounds_min + config_.bounds_max);
+                st.px = st.py = st.pz = mid;
+                st.vx = st.vy = st.vz = st.wx = st.wy = st.wz = 0.0f;
+                st.qx = st.qy = st.qz = 0.0f; st.qw = 1.0f;
+            }
+            write_body_samples(b);
+        }
+    }
+
     FluidSPHConfig config_{};
     FluidDerived d_{};
     std::vector<FluidParticle> particles_;
@@ -301,6 +550,11 @@ private:
     std::vector<std::uint32_t> keys_, order_, cell_start_, cursor_;
     std::vector<float> accel_, curl_;
     std::vector<FluidRenderState> render_;
+    std::vector<Body> bodies_;
+    std::vector<FluidBodyState> body_states_;
+    std::vector<std::uint32_t> body_of_;  // per user particle: owning body, or kNoBody (empty when there are no bodies)
+    std::vector<float> body_acc_;         // per user particle: fluid acceleration of body samples
+    std::size_t fluid_count_ = 0;         // particles before the first body sample
     std::vector<Partial> partials_;
     std::uint32_t mask_ = 1023;
     float max_speed_ = 0.0f;

@@ -15,6 +15,7 @@ struct FluidVec3 { float x, y, z; };
 enum : std::uint32_t {
     kFluidFlagActive = 1u,   // particle takes part in the simulation
     kFluidFlagObject = 2u,   // particle is drawn as an instanced object (and spins with the flow)
+    kFluidFlagBody = 4u,     // sample particle of a rigid body (moved by the body, not integrated itself)
 };
 
 // Per-particle state used only for rendering instanced objects. Kept apart from
@@ -55,6 +56,10 @@ struct FluidSPHConfig {
     std::uint32_t max_substeps = 4;   // upper bound on CFL substeps per step()
     std::uint32_t threads = 0;        // 0 = hardware concurrency (capped at 16)
     bool clamp_negative_pressure = true;
+    // Walls act as if the space beyond them were filled with fluid at rest density: they add the
+    // density and the pressure force that missing half-space would give. Without it, particles
+    // resting on the floor read a low density, get no pressure, and the pool boils.
+    bool wall_boundary = true;
     float spin_response = 8.0f;       // 1/s: how fast object particles adopt the flow's rotation; 0 = no spin
 };
 
@@ -81,6 +86,35 @@ struct FluidStateView {
 // Backend seam: ParticleSystem only talks to this interface, so a GPU
 // implementation can be dropped in behind make_*_fluid_solver() without
 // touching the Max wrapper.
+// ---- rigid bodies --------------------------------------------------------
+// A body is a lattice of sample particles that takes part in the fluid's pressure
+// and viscosity like any other particle. Instead of being integrated one by one, the
+// forces on its samples are summed into one force and torque, and the body moves as
+// a rigid object. Pair forces are symmetric, so the fluid pushes the body and the
+// body pushes the fluid back with the same momentum.
+struct FluidBodyDesc {
+    std::vector<FluidVec3> samples;  // body-frame points; the solver recentres them on their centroid
+    float spacing = 0.12f;           // lattice spacing the samples stand for: each owns spacing^3 of volume
+    float density_ratio = 1.0f;      // body density / rest density (clamped to 0.1 .. 20); 1 = neutrally buoyant
+    FluidVec3 position{0.0f, 0.0f, 0.0f};  // where the centroid starts
+    FluidVec3 velocity{0.0f, 0.0f, 0.0f};
+    FluidVec3 omega{0.0f, 0.0f, 0.0f};     // initial angular velocity, rad/s
+    float qx = 0.0f, qy = 0.0f, qz = 0.0f, qw = 1.0f;  // initial orientation
+};
+
+struct FluidBodyState {
+    float px = 0, py = 0, pz = 0;        // centre of mass
+    float vx = 0, vy = 0, vz = 0;
+    float qx = 0, qy = 0, qz = 0, qw = 1;
+    float wx = 0, wy = 0, wz = 0;        // angular velocity, world frame
+    float mass = 0;
+    std::uint32_t first = 0, count = 0;  // this body's sample particles, user indices [first, first + count)
+};
+
+constexpr float kFluidMinBodyRatio = 0.1f;
+constexpr float kFluidMaxBodyRatio = 20.0f;
+constexpr std::uint32_t kFluidMaxBodySamples = 200000;
+
 class IFluidSolver {
 public:
     virtual ~IFluidSolver() = default;
@@ -107,6 +141,18 @@ public:
     // Non-empty once the backend has failed irrecoverably (for example a GPU
     // device loss). The caller should switch backends.
     virtual const char* last_error() const noexcept { return ""; }
+
+    // Rigid bodies (CPU backend only for now). add_body appends the body's samples after
+    // the fluid particles and returns false if the backend cannot do it or the input is
+    // invalid. set_particles() removes every body.
+    virtual bool add_body(const FluidBodyDesc&) { return false; }
+    virtual void clear_bodies() {}
+    virtual const std::vector<FluidBodyState>& bodies() const noexcept {
+        static const std::vector<FluidBodyState> none;
+        return none;
+    }
+    // Particles that belong to bodies; they are the last entries of particles().
+    virtual std::uint32_t body_particle_count() const noexcept { return 0; }
 };
 
 std::unique_ptr<IFluidSolver> make_cpu_fluid_solver(const FluidSPHConfig& config = {});

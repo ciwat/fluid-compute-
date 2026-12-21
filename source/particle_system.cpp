@@ -37,6 +37,7 @@ void ParticleSystem::reset() {
         p.density = p.pressure = 0.0f;
         positions_[i] = {p.px, p.py, p.pz};
     }
+    body_visuals_.clear();  // set_particles() drops the solver's bodies
     solver_->set_particles(std::move(particles));
     if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0') {
         fall_back_to_cpu(solver_->last_error());  // the CPU backend is active afterwards, so this cannot recurse
@@ -48,13 +49,13 @@ void ParticleSystem::reset() {
 }
 
 void ParticleSystem::apply_object_layout(std::vector<FluidRenderState>& state) const {
-    const std::size_t n = state.size();
+    const std::size_t n = std::min<std::size_t>(state.size(), count_);  // body samples come after the fluid
     const std::size_t objects = std::min<std::size_t>(object_count_, n);
-    for (auto& s : state) { s.flags = kFluidFlagActive; s.shape = 0; s.density_ratio = 1.0f; }
+    for (std::size_t i = 0; i < n; ++i) { state[i].flags = kFluidFlagActive; state[i].shape = 0; state[i].density_ratio = 1.0f; }
     for (std::size_t j = 0; j < objects; ++j) {
         const std::size_t i = j * n / objects;  // evenly spread, strictly increasing because objects <= n
         state[i].flags = kFluidFlagActive | kFluidFlagObject;
-        state[i].shape = static_cast<std::uint32_t>(j % shape_count_);
+        state[i].shape = static_cast<std::uint32_t>(j % (object_shapes_ ? std::min(object_shapes_, shape_count_) : shape_count_));
         state[i].density_ratio = object_density_;
     }
 }
@@ -122,6 +123,31 @@ void ParticleSystem::build_instances(std::vector<InstanceGroup>& groups) {
         g.rotate.insert(g.rotate.end(), {aa[0], aa[1], aa[2], aa[3]});
         g.scale.insert(g.scale.end(), {sx, sy, sz});
     }
+    const auto& states = solver_->bodies();
+    for (std::size_t b = 0; b < states.size() && b < body_visuals_.size(); ++b) {
+        const FluidBodyState& st = states[b];
+        const BodyVisual& v = body_visuals_[b];
+        const std::uint32_t shape = std::min<std::uint32_t>(v.shape, shape_count_ - 1);
+        InstanceGroup& g = groups[shape];
+        float aa[4];
+        fluid_quaternion_to_angle_axis(st.qx, st.qy, st.qz, st.qw, aa);
+        const FluidVec3 ss = shape_scale_[shape];
+        const float sx = v.sx * ss.x, sy = v.sy * ss.y, sz = v.sz * ss.z;
+        const FluidVec3 o = shape_offset_[shape];
+        float px = st.px, py = st.py, pz = st.pz;
+        if (o.x != 0.0f || o.y != 0.0f || o.z != 0.0f) {
+            const float vx = o.x * sx, vy = o.y * sy, vz = o.z * sz;
+            const float ux = st.qx, uy = st.qy, uz = st.qz, w = st.qw;
+            const float cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+            const float dx = uy * cz - uz * cy, dy = uz * cx - ux * cz, dz = ux * cy - uy * cx;
+            px += vx + 2.0f * (w * cx + dx);
+            py += vy + 2.0f * (w * cy + dy);
+            pz += vz + 2.0f * (w * cz + dz);
+        }
+        g.position.insert(g.position.end(), {px, py, pz});
+        g.rotate.insert(g.rotate.end(), {aa[0], aa[1], aa[2], aa[3]});
+        g.scale.insert(g.scale.end(), {sx, sy, sz});
+    }
     for (InstanceGroup& g : groups) {
         if (g.count() == 0) {
             g.position = {0.0f, 0.0f, 0.0f};
@@ -131,9 +157,65 @@ void ParticleSystem::build_instances(std::vector<InstanceGroup>& groups) {
     }
 }
 
+bool ParticleSystem::add_body_samples(std::vector<FluidVec3> samples, float sx, float sy, float sz, float x, float y,
+                                      float z, float density_ratio, std::uint32_t shape) {
+    if (backend_ != FluidBackend::Cpu || shape >= shape_count_ || samples.empty()) return false;
+    FluidBodyDesc d;
+    d.samples = std::move(samples);
+    d.spacing = solver_->config().particle_spacing;
+    d.density_ratio = density_ratio;
+    d.position = {x, y, z};
+    if (!solver_->add_body(d)) return false;
+    body_visuals_.push_back({shape, sx, sy, sz});
+    return true;
+}
+
+// Lattice points at the particle spacing, centred on the origin, kept if keep(x, y, z) is true.
+template <class Keep>
+static std::vector<FluidVec3> lattice_samples(float hx, float hy, float hz, float spacing, Keep keep) {
+    std::vector<FluidVec3> out;
+    const auto axis_count = [spacing](float h) { return std::max(1L, std::lround(2.0f * h / spacing)); };  // whole cells, each owns spacing^3
+    const long nx = axis_count(hx), ny = axis_count(hy), nz = axis_count(hz);
+    if (nx * ny * nz > static_cast<long>(kFluidMaxBodySamples) * 4) return out;  // far too big, rejected below
+    for (long k = 0; k < nz; ++k)
+        for (long j = 0; j < ny; ++j)
+            for (long i = 0; i < nx; ++i) {
+                const float x = (static_cast<float>(i) - 0.5f * static_cast<float>(nx - 1)) * spacing;
+                const float y = (static_cast<float>(j) - 0.5f * static_cast<float>(ny - 1)) * spacing;
+                const float z = (static_cast<float>(k) - 0.5f * static_cast<float>(nz - 1)) * spacing;
+                if (keep(x, y, z) && out.size() <= kFluidMaxBodySamples) out.push_back({x, y, z});
+            }
+    return out;
+}
+
+bool ParticleSystem::add_body_sphere(float radius, float x, float y, float z, float density_ratio, std::uint32_t shape) {
+    if (!(radius > 0.0f) || !std::isfinite(radius + x + y + z + density_ratio)) return false;
+    const float spacing = solver_->config().particle_spacing;
+    auto samples = lattice_samples(radius, radius, radius, spacing, [radius](float a, float b, float c) {
+        return a * a + b * b + c * c <= radius * radius * 1.0001f;
+    });
+    if (samples.empty() || samples.size() > kFluidMaxBodySamples) return false;
+    return add_body_samples(std::move(samples), radius, radius, radius, x, y, z, density_ratio, shape);
+}
+
+bool ParticleSystem::add_body_box(float hx, float hy, float hz, float x, float y, float z, float density_ratio,
+                                  std::uint32_t shape) {
+    if (!(hx > 0.0f && hy > 0.0f && hz > 0.0f) || !std::isfinite(hx + hy + hz + x + y + z + density_ratio)) return false;
+    const float spacing = solver_->config().particle_spacing;
+    auto samples = lattice_samples(hx, hy, hz, spacing, [](float, float, float) { return true; });
+    if (samples.empty() || samples.size() > kFluidMaxBodySamples) return false;
+    return add_body_samples(std::move(samples), hx, hy, hz, x, y, z, density_ratio, shape);
+}
+
+void ParticleSystem::clear_bodies() {
+    solver_->clear_bodies();
+    body_visuals_.clear();
+    refresh_positions();
+}
+
 void ParticleSystem::step(float dt) {
     solver_->step(dt);
-    solver_->download_positions(positions_);
+    refresh_positions();
     if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0')
         fall_back_to_cpu(solver_->last_error());
 }
@@ -148,8 +230,17 @@ void ParticleSystem::fall_back_to_cpu(const std::string& reason) {
     reset();
 }
 
+void ParticleSystem::refresh_positions() {
+    solver_->download_positions(positions_);
+    if (positions_.size() > count_) positions_.resize(count_);  // rigid-body samples are not part of the particle output
+}
+
 bool ParticleSystem::set_backend(FluidBackend backend, std::string* error) {
     if (backend == backend_) return true;
+    if (body_count() > 0) {
+        if (error) *error = "rigid bodies only run on the cpu backend; send clearbodies before switching";
+        return false;
+    }
     const FluidSPHConfig config = solver_->config();
     std::unique_ptr<IFluidSolver> next;
     std::string why;
@@ -170,7 +261,7 @@ bool ParticleSystem::set_backend(FluidBackend backend, std::string* error) {
     }
     solver_ = std::move(next);
     backend_ = backend;
-    solver_->download_positions(positions_);
+    refresh_positions();
     return true;
 }
 
@@ -237,6 +328,14 @@ bool ParticleSystem::set_param(const std::string& name, float value) {
     if (!std::isfinite(value)) return false;
     if (name == "object_scale") { object_scale_ = std::max(value, 0.0f); return true; }
     if (name == "object_density") { set_object_density(value); return true; }
+    if (name == "object_shapes") {  // how many shape groups the objects use; the rest are free for bodies
+        if (value < 0.0f) return false;
+        object_shapes_ = static_cast<std::uint32_t>(std::min(value, static_cast<float>(kMaxShapes)));
+        auto state = solver_->render_state();
+        apply_object_layout(state);
+        solver_->set_render_state(std::move(state));
+        return true;
+    }
     if (name == "grid_radius") { if (value < 1.0f) return false; grid_radius_ = value; return true; }
     auto config = solver_->config();
     if      (name == "radius")       config.support_radius   = value;
@@ -250,6 +349,7 @@ bool ParticleSystem::set_param(const std::string& name, float value) {
     else if (name == "substeps")     config.max_substeps     = static_cast<std::uint32_t>(std::max(value, 1.0f));
     else if (name == "threads")      config.threads          = static_cast<std::uint32_t>(std::max(value, 0.0f));
     else if (name == "spin_response") config.spin_response   = value;  // 0 turns object spin off
+    else if (name == "wall_boundary") config.wall_boundary   = value != 0.0f;  // 0 = plain clamp at the box walls
     else return false;
     solver_->set_config(config);
     return true;

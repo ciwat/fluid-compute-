@@ -40,6 +40,19 @@ FluidDerived fluid_derive(const FluidSPHConfig& config) {
     return d;
 }
 
+float fluid_wall_density_fraction(float d, float h) {
+    const float x = std::clamp(d / h, 0.0f, 1.0f);
+    const float x2 = x * x;
+    const float p = x * (1.0f - x2 * (4.0f / 3.0f - x2 * (6.0f / 5.0f - x2 * (4.0f / 7.0f - x2 / 9.0f))));
+    return std::max(0.5f - (315.0f / 256.0f) * p, 0.0f);
+}
+
+float fluid_wall_force_factor(float d, float h) {
+    const float x = std::clamp(d / h, 0.0f, 1.0f);
+    const float u = 1.0f - x;
+    return 1.5f * u * u * u * u * (1.0f + 4.0f * x) / h;
+}
+
 std::uint32_t fluid_plan_substeps(const FluidSPHConfig& config, float dt, float max_speed, float* sub_dt) {
     dt = std::min(dt, kFluidMaxStepDt);
     const float dt_cfl = config.cfl * config.support_radius / (config.sound_speed + max_speed);

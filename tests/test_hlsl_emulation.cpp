@@ -106,7 +106,7 @@ private:
         gCount = static_cast<uint>(n_);
         gTableSize = table_;
         gTableMask = table_ - 1;
-        gClampNegPressure = cfg_.clamp_negative_pressure ? 1u : 0u;
+        gFlags = (cfg_.clamp_negative_pressure ? 1u : 0u) | (cfg_.wall_boundary ? 2u : 0u);
     }
 
     FluidSPHConfig cfg_{};
@@ -359,12 +359,38 @@ static void test_buoyancy_parity() {
     CHECK(worst < 1.0e-4, "buoyant objects diverged by %.2e", worst);
 }
 
+// Particles next to the walls: the boundary terms must match the CPU solver and must matter.
+static void test_wall_parity() {
+    std::printf("wall boundary parity (30 frames, pool on the floor)\n");
+    FluidSPHConfig cfg; cfg.threads = 1;
+    cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f; cfg.viscosity = 50.0f;
+    const auto init = lattice(12, cfg.particle_spacing, -0.89f);
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    auto cfg_off = cfg; cfg_off.wall_boundary = false;
+    auto off = make_cpu_fluid_solver(cfg_off);
+    off->set_particles(init);
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init);
+    for (int f = 0; f < 30; ++f) { cpu->step(1.0f / 120.0f); off->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+    double worst = 0.0, effect = 0.0;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->particles()[i]; const auto& g = gpu.particles()[i];
+        worst = std::max({worst, (double)std::abs(c.px - g.px), (double)std::abs(c.py - g.py), (double)std::abs(c.pz - g.pz)});
+        effect = std::max(effect, (double)std::abs(c.py - off->particles()[i].py));
+    }
+    std::printf("  worst CPU/GPU position difference %.2e; the wall terms move particles by up to %.3f\n", worst, effect);
+    CHECK(effect > 0.01, "wall terms had no visible effect (%.4f), test is vacuous", effect);
+    CHECK(worst < 1.0e-3, "wall boundary diverged by %.2e", worst);
+}
+
 int main() {
     test_first_step_density();
     test_trajectory_parity();
     test_pack();
     test_spin_parity();
     test_buoyancy_parity();
+    test_wall_parity();
     test_instance_record();
     test_nan_and_bounds();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall HLSL emulation tests passed\n", g_failures);

@@ -27,6 +27,14 @@ constexpr float kFluidMaxSpin = 50.0f;  // rad/s safety clamp on object spin
 constexpr float kFluidMinDensityRatio = 0.05f;
 constexpr float kFluidMaxDensityRatio = 20.0f;
 
+// Wall boundary terms (see FluidSPHConfig::wall_boundary). For a particle at distance d from a
+// flat wall, both integrate a kernel over the half-space beyond the wall. The HLSL repeats
+// these formulas; tests keep them in step.
+//   density fraction: integral of poly6 over the half-space, 0.5 at the wall, 0 at d >= h
+//   force factor:     integral of the spiky gradient along the wall normal, 1.5/h at the wall, 0 at d >= h
+float fluid_wall_density_fraction(float d, float h);
+float fluid_wall_force_factor(float d, float h);
+
 // Moves angular velocity toward `target` (rad/s) at `response` per second, clamps
 // it, and rotates the orientation by it over dt (exact axis-angle step).
 // The GPU kernel repeats this math in fluid_kernels.hlsl; tests keep them in step.

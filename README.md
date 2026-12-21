@@ -55,6 +55,9 @@ jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 | `emit` | write positions to the matrix again |
 | `gravity X Y Z`, `bounds MIN MAX` | environment |
 | `tilt ROLL PITCH [G]` | turn gravity as if the container were rotated, in degrees: roll toward +x, pitch toward +z, `0 0` is straight down. `G` sets the strength; without it the current strength is kept |
+| `body sphere R X Y Z RATIO [SHAPE]` | add a rigid sphere (radius R, centre X Y Z) to the fluid; see Rigid bodies |
+| `body box HX HY HZ X Y Z RATIO [SHAPE]` | add a rigid box (half extents HX HY HZ) |
+| `clearbodies` | remove every body |
 | `grid 0` / `grid 1` | switch the density-field outlet off (default) or on |
 | `gridsize NX NY NZ` | density-field resolution, 2 to 256 per axis (default 32 32 32) |
 | `gridrange LO HI` | cube the density field covers; equal values (the default) follow `bounds` |
@@ -80,6 +83,8 @@ jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 | `spin_response` | 8 | 1/s: how quickly objects pick up the flow's rotation; 0 stops spinning |
 | `object_scale` | 1 | global scale for every instance |
 | `object_density` | 1 | object density relative to the fluid, 0.05 to 20: below 1 floats, above 1 sinks |
+| `object_shapes` | 0 | objects deal round-robin into this many shape groups (0 = all), leaving the rest for bodies |
+| `wall_boundary` | 1 | 0 = plain clamp at the box walls instead of the wall terms (see Walls) |
 | `grid_radius` | 2 | density-field kernel radius in particle spacings (1 or more); larger is smoother |
 
 ### GPU backend notes
@@ -101,11 +106,27 @@ Object particles are ordinary fluid particles with extra render state: orientati
 - **Instance transform:** Jitter applies position, then rotate, then scale. An instance's scale is particle scale x `object_scale` x `shape_scale`. A `shape_offset` is in mesh units, is scaled and rotated with the instance, then added to the position, so a mesh whose origin is not at its centre still pivots about the particle.
 - **Cost:** building instances reads every particle's 48-byte record each frame (about 480 KB at 10,000 particles on the GPU backend, on top of the 120 KB position readback). Send `instances 0` when you only need the particle matrix.
 
+### Rigid bodies
+
+`body sphere` and `body box` add a rigid body that floats, sinks, bobs and tumbles in the fluid. A body is a lattice of sample particles at the particle spacing that takes part in the fluid's pressure and viscosity like any other particle. The forces on its samples are added up into one force and torque, and the body moves as one rigid object (Newton-Euler). Because every pair force is equal and opposite, the fluid pushes the body and the body pushes the fluid back with the same momentum: a test checks that fluid and body together conserve momentum (it allows 1% drift and measures under 0.001%).
+
+- **RATIO** is the body's density divided by the fluid's rest density, 0.1 to 20. Below 1 it floats with part of its volume above the surface; above 1 it sinks. In the test pool a 0.4 sphere rode with its centre about 0.09 above the surface (less of it submerged than the ratio alone predicts, because the free surface of this fluid is soft), a ratio-1 sphere sat at the surface, and a ratio-3 sphere rested on the floor.
+- **Size and mesh:** a sphere's instance scale is its radius and a box's is its half extents, so a mesh that is 1 unit in radius or half extent fits. Use `shape_scale` for other meshes. The mesh is only a picture of the sphere or box: the collision shape stays a sphere or a box.
+- **Shape group:** the optional SHAPE picks which instance group draws the body. Send `shapes 2` and `param object_shapes 1` to keep objects in group 0 and bodies in group 1.
+- **Walls:** bodies are kept inside the box by shifting the whole body, with `restitution` bounce and a little spin damping on contact. Resting contact with the floor is crude: a body does not roll or settle onto a flat face.
+- **Limits:** bodies run on the CPU backend only. `backend gpu` is refused while bodies exist; send `clearbodies` first. `init`, `reset` and `backend` changes that rebuild particles remove all bodies. A body's lattice is whole cells of the particle spacing, so sizes are rounded to that grid.
+
+### Walls and viscosity
+
+By default the box walls act as if the space beyond them were filled with fluid at rest density (`wall_boundary 1`): they add the density and the pressure force that missing half-space would give, in closed form. Without this a particle on the floor reads a low density, gets no pressure, and the pool compresses against the wall and boils. In a test pool the plain clamp squashed four layers to a third of their height in 1.25 s, while the wall terms kept 89%.
+
+Calming a pool also needs far more viscosity than the default of 0.05: the damping per second scales with it, and at 0.05 sound waves and sloshing barely die out. A 1.8 m test tank settles within a second at `param viscosity 300`; the example uses 200. Lower values give a livelier, splashier fluid.
+
 ### Surface field
 
 With `grid 1` the solver splats the particles into a 3D, one-plane float32 matrix covering the `bounds` cube and sends `jit_matrix NAME` from outlet 4 every frame. The field is about 1.0 inside fluid at rest density, 0 in empty space and about 0.5 on the free surface (the 0.5 contour sits about half a particle spacing outside the outermost particles), so use an iso level of 0.5. Cell (x, y, z) is stored with x fastest. The splat runs on the CPU from the position readback, in one thread.
 
-Keep the cell size near the particle spacing: the covered cube divided by `gridsize` should be about 0.1 or less for the default spacing of 0.12. The example uses `bounds -2 2` and 48 cells. The example sends it to `jit.gl.isosurf`, and `@scale` has to map the covered cube onto that object's own space (the example assumes it spans -1 to 1). Cycling '74's documentation for that object does not say what volume input it accepts, so that connection is untested. If it cannot take the matrix, the field is still a plain matrix for any other mesher.
+Keep the cell size near the particle spacing (the covered cube divided by `gridsize`; the example's 10 / 64 = 0.16 is a compromise with spacing 0.12). In the example, `@scale 10` on `jit.gl.isosurf` fits a 10-wide cube, so `jit.gl.isosurf` appears to draw about 1 unit wide: use the cube's width as `@scale`. The example runs 40,000 particles, which needs `backend gpu` to stay interactive. Cycling '74's documentation for that object does not say what volume input it accepts, so that connection is untested. If it cannot take the matrix, the field is still a plain matrix for any other mesher.
 
 ### Tuning `sound_speed`
 
@@ -133,7 +154,9 @@ ctest --test-dir build-tests --output-on-failure
 
 `solver_tests` also cover gravity tilt (direction, strength, sloshing), buoyancy (light objects rise, heavy ones sink, ratio 1 changes nothing) and the density field (interior value, surface position, voxel aliasing, memory layout, bad input).
 
-`hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories, stats, object spin (including a change of rotation axis), buoyant objects and instance records with the CPU solver (no GPU needed).
+Rigid-body tests cover ballistic flight, a torque-free tumble (angular momentum and energy), momentum conserved between fluid and body, floating and sinking in a settled pool, thread determinism, and the API. Wall tests check the closed-form wall terms against numeric integration and compare a settled pool with and without them.
+
+`hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories, stats, object spin (including a change of rotation axis), buoyant objects, the wall terms and instance records with the CPU solver (no GPU needed).
 
 On Windows, `gpu_tests` runs the real D3D11 backend against the CPU solver. It uses WARP by default; pass `--hardware` to use the GPU, and set `REQUIRE_GPU=1` to make a missing device a failure instead of a skip.
 
@@ -150,4 +173,5 @@ A GitHub Actions workflow runs the portable tests on Ubuntu (also checking the g
 3. Keep particle buffers on the GPU for rendering. This needs a verified way to share resources with Jitter's GL context, which is the open question in `docs/GPU_ARCHITECTURE.md`.
 4. Coarse occupancy field and radial influence for rendering.
 5. Boundary particles and better free-surface handling.
-6. Surface mesh: if `jit.gl.isosurf` cannot take the density field, mesh it in the external (marching tetrahedra into a `jit.gl.mesh` matrix) or move to the screen-space fluid kernel from the design brief.
+6. Rigid bodies on the GPU backend (the force and torque sums need a reduction pass), and bodies that rest and roll properly on the floor.
+7. Surface mesh: if `jit.gl.isosurf` cannot take the density field, mesh it in the external (marching tetrahedra into a `jit.gl.mesh` matrix) or move to the screen-space fluid kernel from the design brief.

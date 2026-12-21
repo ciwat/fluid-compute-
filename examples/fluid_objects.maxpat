@@ -13,7 +13,7 @@
    80.0,
    80.0,
    1100.0,
-   820.0
+   900.0
   ],
   "boxes": [
    {
@@ -109,10 +109,10 @@
      "patching_rect": [
       320,
       80,
-      560,
+      640,
       22
      ],
-     "text": "objects 1000, shapes 1, param object_scale 0.06, shape_offset 0 0. 0. 0., info, bounds -2. 2., gridsize 48 48 48",
+     "text": "objects 1000, shapes 2, param object_shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., gridsize 64 64 64, info",
      "outlettype": [
       ""
      ]
@@ -220,7 +220,7 @@
       520,
       22
      ],
-     "text": "fluid.compute 10000 fluid_positions",
+     "text": "fluid.compute 40000 fluid_positions",
      "outlettype": [
       "",
       "",
@@ -258,7 +258,7 @@
       330,
       22
      ],
-     "text": "jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0",
+     "text": "jit.matrix 3 float32 40000 1 @name fluid_positions @thru 0",
      "outlettype": [
       "jit_matrix",
       ""
@@ -418,7 +418,7 @@
       820,
       34
      ],
-     "text": "Several shapes: send 'shapes N'. The three instance outlets then prefix each matrix with its shape index, so put [route 0 1 2 ...] after each and feed one jit.gl.multiple (with its own @targetname) per shape."
+     "text": "Shapes: the instance outlets prefix each matrix with its shape index, so [route 0 1] feeds one jit.gl.multiple per shape. Shape 0 is the cone objects and shape 1 the rigid bodies (param object_shapes 1 keeps objects out of shape 1). More shapes: send \"shapes N\"."
     }
    },
    {
@@ -695,7 +695,7 @@
       120,
       22
      ],
-     "text": "gridsize 48 48 48",
+     "text": "gridsize 64 64 64",
      "outlettype": [
       ""
      ]
@@ -714,10 +714,10 @@
      "patching_rect": [
       560,
       550,
-      620,
+      640,
       22
      ],
-     "text": "jit.gl.isosurf fluid_world @dim 48 48 48 @isolevel 0.5 @scale 2. 2. 2. @color 0.3 0.6 1. 1. @lighting_enable 1"
+     "text": "jit.gl.isosurf fluid_world @dim 64 64 64 @isolevel 0.5 @scale 10. 10. 10. @color 0.3 0.6 1. 1. @lighting_enable 1"
     }
    },
    {
@@ -730,7 +730,7 @@
       520,
       48
      ],
-     "text": "The grid covers the bounds cube (-2 to 2 here). jit.gl.isosurf draws in its own space, so @scale must map one to the other: 2 assumes it spans -1 to 1, which the docs do not say. If the surface is too small or large, change @scale until it lines up with the particle cloud (turn the point mesh on to compare). gridrange LO HI sets the covered cube separately from the bounds. Untested: whether isosurf takes the matrix at all.",
+     "text": "The grid covers the bounds cube (-5 to 5 by default). @scale 10 matches it to jit.gl.isosurf, which suggests that object draws about 1 unit wide, so use the bounds width (or gridrange width) as @scale. Keep the grid cells near the particle spacing: 10 / 64 = 0.16 here. gridrange LO HI covers a smaller cube. 40000 particles want the GPU backend: click backend gpu.",
      "numinlets": 1,
      "numoutlets": 0
     }
@@ -788,6 +788,191 @@
      "outlettype": [
       ""
      ]
+    }
+   },
+   {
+    "box": {
+     "id": "r-pos",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      ""
+     ],
+     "patching_rect": [
+      20,
+      268,
+      90,
+      22
+     ],
+     "text": "route 0 1"
+    }
+   },
+   {
+    "box": {
+     "id": "r-rot",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      ""
+     ],
+     "patching_rect": [
+      130,
+      268,
+      90,
+      22
+     ],
+     "text": "route 0 1"
+    }
+   },
+   {
+    "box": {
+     "id": "r-scl",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      ""
+     ],
+     "patching_rect": [
+      240,
+      268,
+      90,
+      22
+     ],
+     "text": "route 0 1"
+    }
+   },
+   {
+    "box": {
+     "id": "c-body",
+     "maxclass": "comment",
+     "patching_rect": [
+      20,
+      690,
+      900,
+      34
+     ],
+     "text": "4. Rigid bodies: the fluid pushes them and they push back. Ratio = body density / fluid density (below 1 floats, above 1 sinks). Sizes are radius / half extents; bodies run on the cpu backend only. If a sphere looks too big or small, tune shape_scale 1 X Y Z.",
+     "numinlets": 1,
+     "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "b-light",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      20,
+      730,
+      230,
+      22
+     ],
+     "text": "body sphere 0.3 0. 2. 0. 0.4 1",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "b-heavy",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      260,
+      730,
+      230,
+      22
+     ],
+     "text": "body sphere 0.3 0.8 2. 0. 3. 1",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "b-box",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      500,
+      730,
+      260,
+      22
+     ],
+     "text": "body box 0.3 0.2 0.15 0. 3. 0.8 0.6 1",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "b-clear",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      770,
+      730,
+      90,
+      22
+     ],
+     "text": "clearbodies",
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "mult2",
+     "maxclass": "newobj",
+     "numinlets": 3,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ],
+     "patching_rect": [
+      20,
+      775,
+      520,
+      22
+     ],
+     "text": "jit.gl.multiple fluid_world @targetname body @glparams position rotate scale"
+    }
+   },
+   {
+    "box": {
+     "id": "bodyshape",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "jit_matrix",
+      ""
+     ],
+     "patching_rect": [
+      20,
+      810,
+      640,
+      22
+     ],
+     "text": "jit.gl.gridshape fluid_world @name body @shape sphere @dim 24 24 @automatic 0 @color 1. 0.5 0.1 1. @lighting_enable 1"
     }
    }
   ],
@@ -909,42 +1094,6 @@
      "destination": [
       "mesh",
       0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      1
-     ],
-     "destination": [
-      "mult",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      2
-     ],
-     "destination": [
-      "mult",
-      1
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "fc",
-      3
-     ],
-     "destination": [
-      "mult",
-      2
      ]
     }
    },
@@ -1136,6 +1285,162 @@
      ],
      "destination": [
       "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      1
+     ],
+     "destination": [
+      "r-pos",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-pos",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-pos",
+      1
+     ],
+     "destination": [
+      "mult2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      2
+     ],
+     "destination": [
+      "r-rot",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-rot",
+      0
+     ],
+     "destination": [
+      "mult",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-rot",
+      1
+     ],
+     "destination": [
+      "mult2",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fc",
+      3
+     ],
+     "destination": [
+      "r-scl",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-scl",
+      0
+     ],
+     "destination": [
+      "mult",
+      2
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r-scl",
+      1
+     ],
+     "destination": [
+      "mult2",
+      2
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "b-light",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "b-heavy",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "b-box",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "b-clear",
+      0
+     ],
+     "destination": [
+      "fc",
       0
      ]
     }

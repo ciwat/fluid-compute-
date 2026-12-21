@@ -68,6 +68,19 @@ public:
     // Cube the grid covers. lo >= hi (the default) means the simulation bounds.
     void set_grid_range(float lo, float hi);
 
+    // ---- rigid bodies (CPU backend only) ----
+    // A body is a sphere or box of sample particles that the fluid pushes and that pushes
+    // the fluid back. `density_ratio` is body density / fluid density: below 1 it floats,
+    // above 1 it sinks. `shape` picks which instance group (shapes N) draws it; the
+    // instance scale is the radius (sphere) or half extents (box), so a mesh that is 1 unit
+    // in radius or half extent fits, and shape_scale corrects other meshes. Returns false
+    // if the size is invalid, the shape group does not exist, or the backend is not CPU.
+    bool add_body_sphere(float radius, float x, float y, float z, float density_ratio, std::uint32_t shape = 0);
+    bool add_body_box(float hx, float hy, float hz, float x, float y, float z, float density_ratio, std::uint32_t shape = 0);
+    void clear_bodies();
+    std::uint32_t body_count() const noexcept { return static_cast<std::uint32_t>(solver_->bodies().size()); }
+    const std::vector<FluidBodyState>& bodies() const noexcept { return solver_->bodies(); }
+
     // Switches solver, carrying particles over. On failure the current backend
     // stays active, *error says why, and false is returned.
     bool set_backend(FluidBackend backend, std::string* error = nullptr);
@@ -100,11 +113,17 @@ private:
     float object_scale_ = 1.0f;
     float object_density_ = 1.0f;
     float grid_radius_ = 2.0f;
+    std::uint32_t object_shapes_ = 0;  // objects deal round-robin into this many shape groups; 0 = all
     float grid_lo_ = 0.0f, grid_hi_ = 0.0f;
     static constexpr std::uint32_t kMaxShapes = 64;
     FluidVec3 shape_scale_[kMaxShapes];
     FluidVec3 shape_offset_[kMaxShapes];
     std::vector<FluidInstance> instances_;
+    struct BodyVisual { std::uint32_t shape; float sx, sy, sz; };
+    std::vector<BodyVisual> body_visuals_;
+    bool add_body_samples(std::vector<FluidVec3> samples, float sx, float sy, float sz, float x, float y, float z,
+                          float density_ratio, std::uint32_t shape);
+    void refresh_positions();
 
     void apply_object_layout(std::vector<FluidRenderState>& state) const;
     std::vector<FluidVec3> positions_;

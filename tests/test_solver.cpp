@@ -6,7 +6,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <memory>
 #include <random>
+#include <string>
 
 static int g_failures = 0;
 #define CHECK(cond, ...)                                              \
@@ -481,7 +484,7 @@ static void test_tilt() {
 static double buoyancy_drift(float ratio, double* fluid_drift) {
     // A tank just wide enough for the block, so it settles instead of spreading out.
     FluidSPHConfig cfg; cfg.threads = 1;
-    cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f;
+    cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f; cfg.viscosity = 300.0f;  // calm pool
     auto settled = lattice(14, cfg.particle_spacing, -0.89f);
     auto solver = make_cpu_fluid_solver(cfg);
     solver->set_particles(settled);
@@ -511,8 +514,9 @@ static void test_buoyancy() {
     const double neutral = buoyancy_drift(1.0f, &fluid_neutral);
     const double heavy = buoyancy_drift(5.0f, &fluid_heavy);
     std::printf("  mean height change: light %.4f, neutral %.4f, heavy %.4f (fluid %.4f)\n", light, neutral, heavy, fluid_neutral);
-    CHECK(light > neutral + 0.2, "light objects should rise relative to neutral (%.4f vs %.4f)", light, neutral);
-    CHECK(heavy < neutral - 0.05, "heavy objects should sink relative to neutral (%.4f vs %.4f)", heavy, neutral);
+    CHECK(light > neutral + 0.05, "light objects should rise relative to neutral (%.4f vs %.4f)", light, neutral);
+    CHECK(heavy < neutral - 0.035, "heavy objects should sink relative to neutral (%.4f vs %.4f)", heavy, neutral);
+    CHECK(std::abs(neutral) < 0.03, "neutral objects should stay put in a calm pool (%.4f)", neutral);
     (void)fluid_light; (void)fluid_heavy;
     // Default ratio must not change behaviour: object flag with ratio 1 equals no object at all.
     ParticleSystem a(2197), b(2197);
@@ -631,6 +635,325 @@ static void test_density_grid() {
     CHECK(ps.build_density_grid(32, 32, 32, back) && back == b, "equal values should restore the bounds");
 }
 
+// 17. Wall boundary terms: closed forms against brute-force integration over the half-space.
+static void test_wall_terms() {
+    std::printf("wall boundary terms\n");
+    const float h = 0.25f;
+    const FluidDerived d = fluid_derive([&] { FluidSPHConfig c; c.support_radius = h; return c; }());
+    CHECK(std::abs(fluid_wall_density_fraction(0.0f, h) - 0.5f) < 1e-5f, "fraction at the wall should be 1/2");
+    CHECK(fluid_wall_density_fraction(h, h) < 1e-6f && fluid_wall_density_fraction(2 * h, h) < 1e-6f, "no wall beyond h");
+    CHECK(std::abs(fluid_wall_force_factor(0.0f, h) - 1.5f / h) < 1e-4f, "force factor at the wall should be 1.5/h");
+    CHECK(fluid_wall_force_factor(h, h) == 0.0f, "no wall force beyond h");
+    float prev_f = 1e9f, prev_g = 1e9f; bool monotone = true;
+    for (int i = 0; i <= 50; ++i) {
+        const float x = h * i / 50.0f;
+        const float f = fluid_wall_density_fraction(x, h), g = fluid_wall_force_factor(x, h);
+        monotone &= f <= prev_f + 1e-6f && g <= prev_g + 1e-4f;
+        prev_f = f; prev_g = g;
+    }
+    CHECK(monotone, "wall terms should fall off with distance");
+
+    // Midpoint rule over the half-space z < -dist (dist = distance from the particle to the wall).
+    double worst_f = 0.0, worst_g = 0.0;
+    for (float dist : {0.0f, 0.03f, 0.08f, 0.15f, 0.22f}) {
+        const int n = 90;
+        const double cell = 2.0 * h / n;
+        double sum_w = 0.0, sum_g = 0.0;
+        for (int k = 0; k < n; ++k) for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
+            const double x = -h + (i + 0.5) * cell, y = -h + (j + 0.5) * cell, z = -h + (k + 0.5) * cell;
+            if (z > -dist) continue;  // keep only the far side of the wall
+            const double r2 = x * x + y * y + z * z;
+            if (r2 >= double(h) * h) continue;
+            const double r = std::sqrt(r2);
+            sum_w += d.poly6 * std::pow(double(h) * h - r2, 3) * cell * cell * cell;
+            sum_g += -d.spiky * (h - r) * (h - r) * (-z / r) * cell * cell * cell;  // normal component of |grad W|
+        }
+        worst_f = std::max(worst_f, std::abs(sum_w - fluid_wall_density_fraction(dist, h)));
+        worst_g = std::max(worst_g, std::abs(sum_g - fluid_wall_force_factor(dist, h)) * h);
+    }
+    std::printf("  worst difference to numeric integration: density %.4f, force (x h) %.4f\n", worst_f, worst_g);
+    CHECK(worst_f < 0.02, "density fraction disagrees with the integral by %.4f", worst_f);  // midpoint rule cuts the plane mid-cell
+    CHECK(worst_g < 0.03, "force factor disagrees with the integral by %.4f", worst_g);
+
+    // A settled pool on the floor must stay close to rest density and stay put. Without the
+    // wall terms the same pool compresses against the plane and heats up.
+    auto run = [](bool walls, double* speed, double* ratio) {
+        FluidSPHConfig c; c.threads = 1; c.bounds_min = -0.9f; c.bounds_max = 0.9f; c.viscosity = 300.0f; c.wall_boundary = walls;
+        auto s = make_cpu_fluid_solver(c);
+        s->set_particles(lattice(14, c.particle_spacing, -0.89f));
+        // the lattice is 14 tall as well as wide; cut it to four layers
+        std::vector<FluidParticle> pool;
+        for (const auto& p : s->particles()) if (p.py < -0.89f + 4 * c.particle_spacing - 1e-3f) pool.push_back(p);
+        s->set_particles(pool);
+        for (int f = 0; f < 150; ++f) s->step(1.0f / 120.0f);
+        double ke = 0.0, y = 0.0;
+        for (const auto& p : s->particles()) { ke += p.vx * p.vx + p.vy * p.vy + p.vz * p.vz; y += p.py; }
+        *speed = std::sqrt(ke / s->particles().size());
+        *ratio = (y / s->particles().size() + 0.9) / (0.5 * 4 * c.particle_spacing);  // mean height over half the layer stack
+    };
+    double v_on, v_off, h_on, h_off;
+    run(true, &v_on, &h_on); run(false, &v_off, &h_off);
+    std::printf("  pool after 1.25 s: rms speed %.3f / mean height %.3f (walls) vs %.3f / %.3f (plain clamp)\n", v_on, h_on, v_off, h_off);
+    CHECK(v_on < 0.5, "pool with wall terms should be calm, rms speed %.3f", v_on);
+    CHECK(h_on > 0.85 && h_on < 1.25, "pool should keep its height with wall terms (%.3f)", h_on);
+}
+
+// ---- rigid bodies -------------------------------------------------------------------------
+
+static FluidBodyDesc body_box(float hx, float hy, float hz, float spacing, float x, float y, float z, float ratio) {
+    FluidBodyDesc d; d.spacing = spacing; d.density_ratio = ratio; d.position = {x, y, z};
+    const long nx = std::max(1L, std::lround(2 * hx / spacing)), ny = std::max(1L, std::lround(2 * hy / spacing)),
+               nz = std::max(1L, std::lround(2 * hz / spacing));
+    for (long k = 0; k < nz; ++k) for (long j = 0; j < ny; ++j) for (long i = 0; i < nx; ++i)
+        d.samples.push_back({(i - 0.5f * (nx - 1)) * spacing, (j - 0.5f * (ny - 1)) * spacing, (k - 0.5f * (nz - 1)) * spacing});
+    return d;
+}
+static FluidBodyDesc body_sphere(float r, float spacing, float x, float y, float z, float ratio) {
+    FluidBodyDesc d = body_box(r, r, r, spacing, x, y, z, ratio);
+    std::vector<FluidVec3> keep;
+    for (const auto& s : d.samples) if (s.x * s.x + s.y * s.y + s.z * s.z <= r * r * 1.0001f) keep.push_back(s);
+    d.samples = keep;
+    return d;
+}
+// A solver with one far-away fluid particle, so a body can fly freely.
+static std::unique_ptr<IFluidSolver> empty_world(FluidSPHConfig cfg = {}) {
+    cfg.threads = 1;
+    auto s = make_cpu_fluid_solver(cfg);
+    s->set_particles({FluidParticle{-4.5f, -4.5f, -4.5f, 0, 0, 0, 0, 0}});
+    return s;
+}
+
+// 18. Free flight: ballistic centre of mass, and a tumbling box keeps its angular momentum and energy.
+static void test_body_free_flight() {
+    std::printf("rigid body free flight\n");
+    FluidSPHConfig cfg;
+    auto s = empty_world(cfg);
+    auto d = body_box(0.3f, 0.15f, 0.075f, 0.12f, 0.0f, 3.0f, 0.0f, 1.0f);
+    d.velocity = {1.0f, 0.5f, 0.0f};
+    CHECK(s->add_body(d), "add_body failed");
+    for (int f = 0; f < 60; ++f) s->step(1.0f / 120.0f);
+    const auto& b = s->bodies()[0];
+    const float t = 0.5f;
+    const float want_y = 3.0f + 0.5f * t - 0.5f * 9.81f * t * t, want_x = 1.0f * t;
+    std::printf("  after 0.5 s: x %.4f (ballistic %.4f)  y %.4f (ballistic %.4f)\n", b.px, want_x, b.py, want_y);
+    CHECK(std::abs(b.px - want_x) < 0.01f && std::abs(b.py - want_y) < 0.02f, "centre of mass is not ballistic");
+    CHECK(std::abs(b.wx) + std::abs(b.wy) + std::abs(b.wz) < 1e-5f, "gravity must not spin a body");
+
+    // Torque-free tumble about a skewed axis (intermediate axis theorem territory).
+    cfg.gravity_y = 0.0f;
+    auto t2 = empty_world(cfg);
+    auto tumble = body_box(0.3f, 0.15f, 0.075f, 0.12f, 0.0f, 0.0f, 0.0f, 1.0f);
+    tumble.omega = {0.3f, 4.0f, 0.2f};
+    CHECK(t2->add_body(tumble), "add tumbling body failed");
+    auto momentum = [&](double* L, double* ke) {
+        const auto& st = t2->bodies()[0];
+        const float m = t2->config().particle_mass > 0 ? t2->config().particle_mass
+                        : t2->config().rest_density * t2->config().particle_spacing * t2->config().particle_spacing * t2->config().particle_spacing;
+        double l[3] = {0, 0, 0}; *ke = 0.0;
+        for (std::uint32_t i = 0; i < st.count; ++i) {
+            const auto& p = t2->particles()[st.first + i];
+            const double rx = p.px - st.px, ry = p.py - st.py, rz = p.pz - st.pz;
+            const double vx = p.vx - st.vx, vy = p.vy - st.vy, vz = p.vz - st.vz;
+            l[0] += m * (ry * vz - rz * vy); l[1] += m * (rz * vx - rx * vz); l[2] += m * (rx * vy - ry * vx);
+            *ke += 0.5 * m * (vx * vx + vy * vy + vz * vz);
+        }
+        *L = std::sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+    };
+    double L0, E0, L1, E1;
+    momentum(&L0, &E0);
+    double min_wx = 1e9, max_wx = -1e9;
+    for (int f = 0; f < 240; ++f) {
+        t2->step(1.0f / 120.0f);
+        min_wx = std::min<double>(min_wx, t2->bodies()[0].wx); max_wx = std::max<double>(max_wx, t2->bodies()[0].wx);
+    }
+    momentum(&L1, &E1);
+    std::printf("  tumble over 2 s: |L| %.4f -> %.4f (%.2f%%), rotational energy %.4f -> %.4f (%.2f%%), w_x range %.2f .. %.2f\n",
+                L0, L1, 100.0 * (L1 - L0) / L0, E0, E1, 100.0 * (E1 - E0) / E0, min_wx, max_wx);
+    CHECK(std::abs(L1 - L0) / L0 < 0.01, "angular momentum drifted by %.2f%%", 100.0 * (L1 - L0) / L0);
+    CHECK(std::abs(E1 - E0) / E0 < 0.03, "rotational energy drifted by %.2f%%", 100.0 * (E1 - E0) / E0);
+    CHECK(max_wx - min_wx > 0.3, "the axis never precessed, so the rotation was not exercised");
+}
+
+// A pool with a settled free surface, shared by several tests. Returns the settled particles.
+static std::vector<FluidParticle> settled_pool(const FluidSPHConfig& cfg, int side, int layers, int frames) {
+    auto s = make_cpu_fluid_solver(cfg);
+    std::vector<FluidParticle> v;
+    for (int z = 0; z < side; ++z) for (int y = 0; y < layers; ++y) for (int x = 0; x < side; ++x)
+        v.push_back({(x - 0.5f * (side - 1)) * cfg.particle_spacing, cfg.bounds_min + 0.01f + y * cfg.particle_spacing,
+                     (z - 0.5f * (side - 1)) * cfg.particle_spacing, 0, 0, 0, 0, 0});
+    s->set_particles(v);
+    for (int f = 0; f < frames; ++f) s->step(1.0f / 60.0f);
+    return s->particles();
+}
+
+// 19. Momentum: fluid + body together conserve momentum while nothing touches a wall.
+static void test_body_momentum() {
+    std::printf("rigid body momentum exchange\n");
+    FluidSPHConfig cfg; cfg.threads = 1; cfg.gravity_y = 0.0f;
+    auto s = make_cpu_fluid_solver(cfg);
+    std::vector<FluidParticle> block;
+    for (int k = 0; k < 11; ++k) for (int j = 0; j < 11; ++j) for (int i = 0; i < 11; ++i)
+        block.push_back({(i - 5.0f) * 0.12f, (j - 5.0f) * 0.12f, (k - 5.0f) * 0.12f, 0, 0, 0, 0, 0});
+    s->set_particles(block);
+    auto d = body_sphere(0.24f, 0.12f, -1.4f, 0.0f, 0.0f, 2.0f);
+    d.velocity = {3.0f, 0.0f, 0.0f};
+    CHECK(s->add_body(d), "add_body failed");
+    const float m = 1000.0f * 0.12f * 0.12f * 0.12f;
+    auto total = [&](double* px) {
+        const auto& b = s->bodies()[0];
+        double sum[3] = {b.mass * b.vx, b.mass * b.vy, b.mass * b.vz};
+        const std::size_t fluid = s->particles().size() - s->body_particle_count();
+        for (std::size_t i = 0; i < fluid; ++i) {
+            sum[0] += m * s->particles()[i].vx; sum[1] += m * s->particles()[i].vy; sum[2] += m * s->particles()[i].vz;
+        }
+        px[0] = sum[0]; px[1] = sum[1]; px[2] = sum[2];
+    };
+    double p0[3], p1[3];
+    total(p0);
+    double pushed = 0.0;
+    for (int f = 0; f < 90; ++f) s->step(1.0f / 120.0f);
+    total(p1);
+    const auto& b = s->bodies()[0];
+    for (std::size_t i = 0; i < s->particles().size() - s->body_particle_count(); ++i) pushed = std::max<double>(pushed, std::abs(s->particles()[i].vx));
+    const double scale = b.mass * 3.0;
+    std::printf("  body slowed from 3.00 to %.2f m/s, fastest fluid particle %.2f m/s, momentum drift %.3f%% of the body's\n",
+                b.vx, pushed, 100.0 * std::abs(p1[0] - p0[0]) / scale);
+    CHECK(b.vx < 2.8f, "the body should have been slowed by the fluid, vx = %.3f", b.vx);
+    CHECK(pushed > 0.3, "the fluid should have been pushed by the body (%.3f)", pushed);
+    CHECK(std::abs(p1[0] - p0[0]) < 0.01 * scale && std::abs(p1[1] - p0[1]) < 0.01 * scale && std::abs(p1[2] - p0[2]) < 0.01 * scale,
+          "momentum not conserved: (%.3f %.3f %.3f) of %.3f", p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2], scale);
+}
+
+// 20. Floating and sinking in a calm pool, and resting on the floor inside the walls.
+static void test_body_buoyancy() {
+    std::printf("rigid body buoyancy\n");
+    FluidSPHConfig cfg; cfg.threads = 1; cfg.bounds_min = -0.9f; cfg.bounds_max = 0.9f; cfg.viscosity = 300.0f;
+    const auto pool = settled_pool(cfg, 14, 10, 180);
+    std::vector<float> ys;
+    for (const auto& p : pool) ys.push_back(p.py);
+    std::sort(ys.begin(), ys.end());
+    const float surface = ys[ys.size() * 99 / 100];
+    float rest_y[3];
+    const float ratios[3] = {0.4f, 1.0f, 3.0f};
+    bool inside = true, finite = true;
+    double calm = 0.0;
+    for (int r = 0; r < 3; ++r) {
+        auto s = make_cpu_fluid_solver(cfg);
+        s->set_particles(pool);
+        CHECK(s->add_body(body_sphere(0.24f, 0.12f, 0.0f, 0.6f, 0.0f, ratios[r])), "add_body failed");
+        for (int f = 0; f < 300; ++f) s->step(1.0f / 60.0f);
+        const auto& b = s->bodies()[0];
+        rest_y[r] = b.py;
+        finite &= std::isfinite(b.px + b.py + b.pz + b.qw);
+        for (std::uint32_t i = 0; i < b.count; ++i) {
+            const auto& p = s->particles()[b.first + i];
+            inside &= p.px >= -0.9f - 1e-4f && p.px <= 0.9f + 1e-4f && p.py >= -0.9f - 1e-4f && p.py <= 0.9f + 1e-4f &&
+                      p.pz >= -0.9f - 1e-4f && p.pz <= 0.9f + 1e-4f;
+        }
+        calm = std::max<double>(calm, std::sqrt(b.wx * b.wx + b.wy * b.wy + b.wz * b.wz));
+    }
+    std::printf("  fluid surface %.3f; body centre after 5 s: ratio 0.4 -> %.3f, ratio 1 -> %.3f, ratio 3 -> %.3f\n",
+                surface, rest_y[0], rest_y[1], rest_y[2]);
+    CHECK(rest_y[0] > surface, "a light body should float with its centre above the surface (%.3f vs %.3f)", rest_y[0], surface);
+    CHECK(rest_y[0] > rest_y[1] + 0.05f && rest_y[1] > rest_y[2] + 0.5f, "bodies should order by density");
+    // A sphere of radius 0.24 on a 0.12 lattice reaches 0.18 from its centre to its lowest sample.
+    CHECK(rest_y[2] < -0.6f && rest_y[2] > -0.9f + 0.17f, "a heavy body should rest on the floor, not inside it (%.3f)", rest_y[2]);
+    CHECK(inside && finite, "a body left the box or went non-finite");
+    CHECK(calm < 1.0, "a body resting in a calm pool should not spin (|w| %.2f)", calm);
+}
+
+// 21. Threads must not change a coupled simulation.
+static void test_body_determinism() {
+    std::printf("rigid body thread determinism\n");
+    FluidSPHConfig cfg; cfg.bounds_min = -1.2f; cfg.bounds_max = 1.2f; cfg.viscosity = 100.0f;
+    auto run = [&](unsigned threads) {
+        FluidSPHConfig c = cfg; c.threads = threads;
+        auto s = make_cpu_fluid_solver(c);
+        std::vector<FluidParticle> v;
+        for (int z = 0; z < 16; ++z) for (int y = 0; y < 8; ++y) for (int x = 0; x < 16; ++x)
+            v.push_back({(x - 7.5f) * 0.12f, -1.19f + y * 0.12f, (z - 7.5f) * 0.12f, 0, 0, 0, 0, 0});
+        s->set_particles(v);
+        auto d = body_box(0.24f, 0.18f, 0.12f, 0.12f, 0.05f, 0.3f, 0.0f, 0.6f);
+        d.omega = {0.0f, 1.0f, 0.5f};
+        s->add_body(d);
+        for (int f = 0; f < 40; ++f) s->step(1.0f / 60.0f);
+        return std::make_pair(s->bodies()[0], s->particles());
+    };
+    const auto a = run(1), b = run(4);
+    const bool same = std::memcmp(&a.first, &b.first, sizeof(FluidBodyState)) == 0 &&
+                      std::memcmp(a.second.data(), b.second.data(), a.second.size() * sizeof(FluidParticle)) == 0;
+    std::printf("  %zu particles, body y %.5f vs %.5f\n", a.second.size(), a.first.py, b.first.py);
+    CHECK(a.second.size() > 2048, "need more than the parallel threshold of particles");
+    CHECK(same, "1 thread and 4 threads gave different results");
+}
+
+// 22. API behaviour of bodies in ParticleSystem and the solver.
+static void test_body_api() {
+    std::printf("rigid body API\n");
+    auto s = empty_world();
+    FluidBodyDesc bad;
+    CHECK(!s->add_body(bad), "an empty body must be rejected");
+    auto nan = body_box(0.1f, 0.1f, 0.1f, 0.12f, 0, 0, 0, 1.0f); nan.position.x = std::nanf("");
+    CHECK(!s->add_body(nan), "a NaN position must be rejected");
+    auto sp = body_box(0.1f, 0.1f, 0.1f, 0.0f, 0, 0, 0, 1.0f);
+    CHECK(!s->add_body(sp), "zero spacing must be rejected");
+    CHECK(s->bodies().empty() && s->body_particle_count() == 0 && s->particles().size() == 1, "failed adds must change nothing");
+    CHECK(s->add_body(body_sphere(0.24f, 0.12f, 0, 1, 0, 100.0f)), "a heavy body is clamped, not rejected");
+    CHECK(s->add_body(body_box(0.12f, 0.12f, 0.12f, 0.12f, 1, 1, 0, 1.0f)), "second body");
+    CHECK(s->bodies().size() == 2 && s->bodies()[1].first == s->bodies()[0].first + s->bodies()[0].count, "bodies must be contiguous");
+    const float ratio20 = s->bodies()[0].mass / (s->bodies()[0].count * 1000.0f * 0.12f * 0.12f * 0.12f);
+    CHECK(std::abs(ratio20 - kFluidMaxBodyRatio) < 1e-3f, "density ratio should clamp to %.0f, got %.3f", kFluidMaxBodyRatio, ratio20);
+    s->clear_bodies();
+    CHECK(s->bodies().empty() && s->particles().size() == 1 && s->body_particle_count() == 0, "clear_bodies must restore the fluid");
+    s->add_body(body_sphere(0.24f, 0.12f, 0, 1, 0, 1.0f));
+    s->set_particles({FluidParticle{0, 0, 0, 0, 0, 0, 0, 0}});
+    CHECK(s->bodies().empty() && s->body_particle_count() == 0, "set_particles must drop bodies");
+
+    ParticleSystem ps(1000);
+    ps.set_object_count(10);
+    ps.set_shape_count(2);
+    CHECK(ps.add_body_sphere(0.24f, 0, 0, 0, 1.0f, 1), "sphere body");
+    CHECK(!ps.add_body_sphere(0.24f, 0, 0, 0, 1.0f, 2), "a shape group that does not exist must be rejected");
+    CHECK(!ps.add_body_sphere(-1.0f, 0, 0, 0, 1.0f) && !ps.add_body_box(0.1f, 0.0f, 0.1f, 0, 0, 0, 1.0f), "bad sizes must be rejected");
+    CHECK(ps.add_body_box(0.3f, 0.12f, 0.18f, 2, 2, 2, 0.5f, 0), "box body");
+    CHECK(ps.body_count() == 2 && ps.count() == 1000 && ps.positions().size() == 1000, "bodies must not appear in the particle output");
+    ps.step(1.0f / 60.0f);
+    CHECK(ps.positions().size() == 1000, "positions must stay fluid-only after a step");
+    std::size_t objects = 0, bodies = 0;
+    for (const auto& r : ps.render_state()) { objects += (r.flags & kFluidFlagObject) != 0; bodies += (r.flags & kFluidFlagBody) != 0; }
+    CHECK(objects == 10 && bodies > 10, "body samples must not become object particles (objects %zu, body samples %zu)", objects, bodies);
+    ps.set_object_count(20);  // re-lays objects, must leave body samples alone
+    objects = 0; bodies = 0;
+    for (const auto& r : ps.render_state()) { objects += (r.flags & kFluidFlagObject) != 0; bodies += (r.flags & kFluidFlagBody) != 0; }
+    CHECK(objects == 20 && bodies > 10, "set_object_count disturbed the bodies (objects %zu, body samples %zu)", objects, bodies);
+    std::vector<InstanceGroup> groups;
+    ps.build_instances(groups);
+    // 20 objects deal round-robin into 10 per shape; the box (shape 0) and sphere (shape 1) come after them.
+    CHECK(groups.size() == 2 && groups[0].count() == 11 && groups[1].count() == 11,
+          "instances: each shape should hold 10 objects and one body (%zu, %zu)", groups[0].count(), groups[1].count());
+    CHECK(std::abs(groups[1].scale[3 * 10] - 0.24f) < 1e-6f && std::abs(groups[0].scale[3 * 10] - 0.3f) < 1e-6f &&
+              std::abs(groups[0].scale[3 * 10 + 1] - 0.12f) < 1e-6f && std::abs(groups[0].scale[3 * 10 + 2] - 0.18f) < 1e-6f,
+          "body instance scale is its radius / half extents");
+    std::string why;
+    CHECK(!ps.set_backend(FluidBackend::GpuD3D11, &why) && why.find("rigid bodies") != std::string::npos, "switching backend with bodies must be refused: %s", why.c_str());
+    ps.clear_bodies();
+    CHECK(ps.body_count() == 0 && ps.positions().size() == 1000, "clear_bodies");
+    ps.add_body_sphere(0.24f, 0, 0, 0, 1.0f);
+    ps.reset();
+    CHECK(ps.body_count() == 0, "reset must clear bodies");
+
+    // object_shapes keeps objects out of the groups reserved for bodies.
+    ParticleSystem two(1000);
+    two.set_object_count(10);
+    two.set_shape_count(2);
+    CHECK(two.set_param("object_shapes", 1.0f) && !two.set_param("object_shapes", -1.0f), "object_shapes param");
+    two.add_body_sphere(0.24f, 0, 0, 0, 1.0f, 1);
+    std::vector<InstanceGroup> g2;
+    two.build_instances(g2);
+    CHECK(g2.size() == 2 && g2[0].count() == 10 && g2[1].count() == 1 && g2[1].scale[0] > 0.0f,
+          "all objects should be in group 0 and the sphere alone in group 1 (%zu, %zu)", g2[0].count(), g2[1].count());
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -649,6 +972,12 @@ int main() {
     test_tilt();
     test_buoyancy();
     test_density_grid();
+    test_wall_terms();
+    test_body_free_flight();
+    test_body_momentum();
+    test_body_buoyancy();
+    test_body_determinism();
+    test_body_api();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

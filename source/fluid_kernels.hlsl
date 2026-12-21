@@ -61,7 +61,7 @@ CBUFFER_BEGIN
     float gRest; float gViscosity; float gRestitution; float gVmax;
     float gGravX; float gGravY; float gGravZ; float gDt;
     float gBoundsMin; float gBoundsMax; uint gCount; uint gTableMask;
-    uint gClampNegPressure; uint gTableSize; float gSpinResponse; float gMaxSpin;
+    uint gFlags; uint gTableSize; float gSpinResponse; float gMaxSpin;
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -72,6 +72,22 @@ RWStructuredBuffer<uint>     gStats REG(u4);   // [0]=max speed bits, [1]=densit
 RWStructuredBuffer<float>    gPos REG(u5);     // packed xyz, 3 floats per particle
 RWStructuredBuffer<RenderState> gR REG(u6);    // orientation, spin, scale, shape, flags
 RWStructuredBuffer<Instance> gInst REG(u7);    // packed per-particle readback record (D3D11 allows 8 UAVs)
+
+// gFlags: bit 0 clamps negative pressure, bit 1 turns on the wall boundary terms.
+// WallDensityFraction / WallForceFactor repeat fluid_wall_density_fraction / fluid_wall_force_factor
+// in fluid_sph_common.cpp (the half-space integrals of the poly6 kernel and the spiky gradient).
+float WallDensityFraction(float d) {
+    float x = clamp(d / gH, 0.0f, 1.0f);
+    float x2 = x * x;
+    float p = x * (1.0f - x2 * (4.0f / 3.0f - x2 * (6.0f / 5.0f - x2 * (4.0f / 7.0f - x2 / 9.0f))));
+    return max(0.5f - (315.0f / 256.0f) * p, 0.0f);
+}
+
+float WallForceFactor(float d) {
+    float x = clamp(d / gH, 0.0f, 1.0f);
+    float u = 1.0f - x;
+    return 1.5f * u * u * u * u * (1.0f + 4.0f * x) / gH;
+}
 
 int CellCoord(float v) {
     return (int)clamp(floor(v * gInvH), -1.0e6f, 1.0e6f);
@@ -147,9 +163,21 @@ KERNEL(CSDensity) {
             }
         }
     }
-    float rho = max(sum * gMass * gPoly6, gRest * 1.0e-4f);
+    float rho_sum = sum * gMass * gPoly6;
+    if ((gFlags & 2u) != 0u) {
+        float dlo0 = pi.px - gBoundsMin; float dhi0 = gBoundsMax - pi.px;
+        float dlo1 = pi.py - gBoundsMin; float dhi1 = gBoundsMax - pi.py;
+        float dlo2 = pi.pz - gBoundsMin; float dhi2 = gBoundsMax - pi.pz;
+        if (dlo0 < gH) rho_sum += gRest * WallDensityFraction(dlo0);
+        if (dhi0 < gH) rho_sum += gRest * WallDensityFraction(dhi0);
+        if (dlo1 < gH) rho_sum += gRest * WallDensityFraction(dlo1);
+        if (dhi1 < gH) rho_sum += gRest * WallDensityFraction(dhi1);
+        if (dlo2 < gH) rho_sum += gRest * WallDensityFraction(dlo2);
+        if (dhi2 < gH) rho_sum += gRest * WallDensityFraction(dhi2);
+    }
+    float rho = max(rho_sum, gRest * 1.0e-4f);
     float pr = gStiffness * (rho / gRest - 1.0f);
-    if (gClampNegPressure != 0u) pr = max(pr, 0.0f);
+    if ((gFlags & 1u) != 0u) pr = max(pr, 0.0f);
     pi.density = rho;
     pi.pressure = pr;
     gB[i] = pi;
@@ -229,6 +257,20 @@ KERNEL(CSForce) {
                 }
             }
         }
+    }
+
+    if ((gFlags & 2u) != 0u && pi.pressure > 0.0f) {
+        // Pressure of the virtual fluid beyond each wall, mirrored from this particle.
+        float pf = gRest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (gRest * gRest));
+        float dlo0 = pi.px - gBoundsMin; float dhi0 = gBoundsMax - pi.px;
+        float dlo1 = pi.py - gBoundsMin; float dhi1 = gBoundsMax - pi.py;
+        float dlo2 = pi.pz - gBoundsMin; float dhi2 = gBoundsMax - pi.pz;
+        if (dlo0 < gH) ax += pf * WallForceFactor(dlo0);
+        if (dhi0 < gH) ax -= pf * WallForceFactor(dhi0);
+        if (dlo1 < gH) ay += pf * WallForceFactor(dlo1);
+        if (dhi1 < gH) ay -= pf * WallForceFactor(dhi1);
+        if (dlo2 < gH) az += pf * WallForceFactor(dlo2);
+        if (dhi2 < gH) az -= pf * WallForceFactor(dhi2);
     }
 
     pi.vx += ax * gDt; pi.vy += ay * gDt; pi.vz += az * gDt;

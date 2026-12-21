@@ -53,7 +53,7 @@ struct FluidGpuParams {
     float grav_x, grav_y, grav_z, dt;
     float bounds_min, bounds_max;
     std::uint32_t count, table_mask;
-    std::uint32_t clamp_negative_pressure, table_size;
+    std::uint32_t flags, table_size;
     float spin_response, max_spin;
 };
 static_assert(sizeof(FluidGpuParams) == 96, "cbuffer layout mismatch");
@@ -155,7 +155,7 @@ public:
         p.bounds_min = config_.bounds_min; p.bounds_max = config_.bounds_max;
         p.count = static_cast<std::uint32_t>(n_);
         p.table_mask = table_ - 1;
-        p.clamp_negative_pressure = config_.clamp_negative_pressure ? 1u : 0u;
+        p.flags = (config_.clamp_negative_pressure ? 1u : 0u) | (config_.wall_boundary ? 2u : 0u);
         p.table_size = table_;
         p.spin_response = config_.spin_response;
         p.max_spin = kFluidMaxSpin;
