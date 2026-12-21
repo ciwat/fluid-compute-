@@ -142,6 +142,56 @@ static void test_state_view() {
     CHECK(v.data != nullptr && v.device != nullptr, "GPU state must expose the buffer and its device");
 }
 
+// Spin and instance output on the real D3D11 backend vs the CPU solver.
+static void test_spin_and_instances() {
+    std::printf("GPU spin and instance records vs CPU\n");
+    FluidSPHConfig cfg; cfg.threads = 1; cfg.gravity_y = 0.0f;
+    auto init = lattice(10, cfg.particle_spacing, 0.0f);
+    for (auto& p : init) { p.vx = 2.0f * p.pz; p.vz = -2.0f * p.px; }
+    std::vector<FluidRenderState> rs(init.size());
+    for (std::size_t i = 0; i < rs.size(); ++i) {
+        rs[i].flags = kFluidFlagActive | ((i % 2) ? kFluidFlagObject : 0u);
+        rs[i].shape = static_cast<std::uint32_t>(i % 3);
+        rs[i].sx = 0.5f; rs[i].sy = 0.75f; rs[i].sz = 1.25f;
+    }
+    auto cpu = make_cpu_fluid_solver(cfg);
+    auto gpu = make_gpu(cfg);
+    cpu->set_particles(init); cpu->set_render_state(rs);
+    gpu->set_particles(init); gpu->set_render_state(rs);
+    std::vector<FluidVec3> pos;
+    for (int f = 0; f < 20; ++f) {
+        cpu->step(1.0f / 120.0f);
+        gpu->step(1.0f / 120.0f);
+        gpu->download_positions(pos);  // keep substep choices in lockstep
+    }
+    CHECK(gpu->last_error()[0] == '\0', "%s", gpu->last_error());
+    std::vector<FluidInstance> ci, gi;
+    cpu->download_instances(ci);
+    gpu->download_instances(gi);
+    double worst_q = 0.0, worst_p = 0.0, peak = 0.0;
+    bool attrs_same = ci.size() == gi.size();
+    for (std::size_t i = 0; attrs_same && i < ci.size(); ++i) {
+        worst_q = std::max({worst_q, (double)std::abs(ci[i].qx - gi[i].qx), (double)std::abs(ci[i].qy - gi[i].qy),
+                            (double)std::abs(ci[i].qz - gi[i].qz), (double)std::abs(ci[i].qw - gi[i].qw)});
+        worst_p = std::max({worst_p, (double)std::abs(ci[i].px - gi[i].px), (double)std::abs(ci[i].pz - gi[i].pz)});
+        peak = std::max(peak, (double)std::abs(ci[i].qy));
+        attrs_same = ci[i].shape == gi[i].shape && ci[i].flags == gi[i].flags && ci[i].sy == gi[i].sy;
+    }
+    std::printf("  worst orientation diff %.2e, worst position diff %.2e, peak |q_y| %.3f\n", worst_q, worst_p, peak);
+    CHECK(peak > 0.05, "objects did not spin (peak |q_y| %.3f)", peak);
+    CHECK(worst_q < 2.0e-3, "orientation diverged by %.2e", worst_q);
+    CHECK(worst_p < 5.0e-3, "positions diverged by %.2e", worst_p);
+    CHECK(attrs_same, "shape/flags/scale differ between CPU and GPU instance records");
+
+    // Changing attributes between steps must show up in the next readback.
+    rs[1].shape = 7; rs[1].sx = 3.0f;
+    auto current = gpu->render_state();
+    current[1].shape = 7; current[1].sx = 3.0f;
+    gpu->set_render_state(current);
+    gpu->download_instances(gi);
+    CHECK(gi[1].shape == 7 && gi[1].sx == 3.0f, "attribute change not visible in instance readback");
+}
+
 static void test_nan_and_bounds() {
     std::printf("GPU NaN recovery\n");
     FluidSPHConfig cfg;
@@ -176,6 +226,10 @@ static void test_particle_system_switching() {
         CHECK(worst < 1.0e-6, "positions changed across the switch by %.2e", worst);
         for (int i = 0; i < 5; ++i) ps.step(1.0f / 120.0f);
         CHECK(ps.take_error().empty(), "unexpected GPU error");
+        std::vector<InstanceGroup> groups;
+        ps.build_instances(groups);
+        CHECK(!groups.empty() && groups[0].count() == ps.object_count(), "GPU instance groups: %zu objects",
+              groups.empty() ? 0 : groups[0].count());
         CHECK(ps.set_backend(FluidBackend::Cpu, &err), "switch back to CPU failed");
         CHECK(ps.count() == 3000 && ps.positions().size() == 3000, "particle count changed");
     }
@@ -190,6 +244,7 @@ int main(int argc, char** argv) {
     test_trajectory();
     test_readback_consistency();
     test_state_view();
+    test_spin_and_instances();
     test_nan_and_bounds();
     test_particle_system_switching();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall GPU tests passed\n", g_failures);

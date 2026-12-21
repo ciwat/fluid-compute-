@@ -11,6 +11,9 @@
 //   gA  = authoritative particles (read by Build/Density, written by Force)
 //   gB  = scratch copy of gA carrying density/pressure (written by Density,
 //         read by Force). Force never reads what it writes, so no races.
+// Object particles (flag bit 1) additionally spin with the flow: CSForce
+// estimates the local vorticity and rotates gR[i], a separate render-state
+// buffer that only the particle itself reads or writes.
 // The neighbor grid is a hashed linked list: gHead[bucket] is the newest
 // particle in the bucket and gNext[i] the one before it.
 
@@ -35,6 +38,21 @@ struct Particle {
     float pressure;
 };
 
+// Per-particle render state, 48 bytes; must match FluidRenderState in C++.
+struct RenderState {
+    float qx, qy, qz, qw;
+    float wx, wy, wz; uint flags;
+    float sx, sy, sz; uint shape;
+};
+
+// Readback record, 48 bytes; must match FluidInstance in C++.
+struct Instance {
+    float px, py, pz;
+    float qx, qy, qz, qw;
+    float sx, sy, sz;
+    uint shape; uint flags;
+};
+
 // Packed as four 16-byte registers per row; must match FluidGpuParams in C++.
 CBUFFER_BEGIN
     float gH2; float gInvH; float gH; float gMass;
@@ -42,7 +60,7 @@ CBUFFER_BEGIN
     float gRest; float gViscosity; float gRestitution; float gVmax;
     float gGravX; float gGravY; float gGravZ; float gDt;
     float gBoundsMin; float gBoundsMax; uint gCount; uint gTableMask;
-    uint gClampNegPressure; uint gTableSize; uint gPad0; uint gPad1;
+    uint gClampNegPressure; uint gTableSize; float gSpinResponse; float gMaxSpin;
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -51,6 +69,8 @@ RWStructuredBuffer<int>      gHead REG(u2);
 RWStructuredBuffer<int>      gNext REG(u3);
 RWStructuredBuffer<uint>     gStats REG(u4);   // [0]=max speed bits, [1]=density sum (x64 fixed point)
 RWStructuredBuffer<float>    gPos REG(u5);     // packed xyz, 3 floats per particle
+RWStructuredBuffer<RenderState> gR REG(u6);    // orientation, spin, scale, shape, flags
+RWStructuredBuffer<Instance> gInst REG(u7);    // packed per-particle readback record (D3D11 allows 8 UAVs)
 
 int CellCoord(float v) {
     return (int)clamp(floor(v * gInvH), -1.0e6f, 1.0e6f);
@@ -147,6 +167,10 @@ KERNEL(CSForce) {
     float az = gGravZ;
     float rhoi = max(pi.density, 1.0e-6f);
     float pi_term = pi.pressure / (rhoi * rhoi);
+    bool spin = (gSpinResponse > 0.0f) && ((gR[i].flags & 2u) != 0u);
+    float curlx = 0.0f;
+    float curly = 0.0f;
+    float curlz = 0.0f;
 
     uint seen[27];
     uint nseen = 0u;
@@ -177,6 +201,17 @@ KERNEL(CSForce) {
                                 float grad = gSpiky * (gH - d) * (gH - d) / d;
                                 float pscale = -gMass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad;
                                 ax += pscale * rx; ay += pscale * ry; az += pscale * rz;
+                                if (spin) {  // curl v = (1/rho) sum m (v_i - v_j) x grad W
+                                    float gx = grad * rx;
+                                    float gy = grad * ry;
+                                    float gz = grad * rz;
+                                    float dvx = pi.vx - pj.vx;
+                                    float dvy = pi.vy - pj.vy;
+                                    float dvz = pi.vz - pj.vz;
+                                    curlx += dvy * gz - dvz * gy;
+                                    curly += dvz * gx - dvx * gz;
+                                    curlz += dvx * gy - dvy * gx;
+                                }
                                 float visc = gViscosity * gMass * gVisc * (gH - d) / (rhoj * rhoi);
                                 ax += visc * (pj.vx - pi.vx);
                                 ay += visc * (pj.vy - pi.vy);
@@ -205,6 +240,38 @@ KERNEL(CSForce) {
     if (pi.pz < gBoundsMin) { pi.pz = gBoundsMin; pi.vz = abs(pi.vz) * gRestitution; }
     else if (pi.pz > gBoundsMax) { pi.pz = gBoundsMax; pi.vz = -abs(pi.vz) * gRestitution; }
 
+    if (spin) {
+        // Angular velocity follows curl(v)/2; then rotate the orientation by it.
+        RenderState rs = gR[i];
+        float cscale = gMass / rhoi;
+        float blend = min(1.0f, gSpinResponse * gDt);
+        rs.wx += (0.5f * (curlx * cscale) - rs.wx) * blend;
+        rs.wy += (0.5f * (curly * cscale) - rs.wy) * blend;
+        rs.wz += (0.5f * (curlz * cscale) - rs.wz) * blend;
+        float wmag = sqrt(rs.wx * rs.wx + rs.wy * rs.wy + rs.wz * rs.wz);
+        if (wmag > gMaxSpin) {
+            float wscale = gMaxSpin / wmag;
+            rs.wx *= wscale; rs.wy *= wscale; rs.wz *= wscale;
+        }
+        float wuse = min(wmag, gMaxSpin);
+        float angle = wuse * gDt;
+        if (angle > 1.0e-8f) {
+            float hangle = 0.5f * angle;
+            float kk = sin(hangle) / wuse;
+            float dqx = rs.wx * kk;
+            float dqy = rs.wy * kk;
+            float dqz = rs.wz * kk;
+            float dqw = cos(hangle);
+            float nqx = dqw * rs.qx + dqx * rs.qw + dqy * rs.qz - dqz * rs.qy;
+            float nqy = dqw * rs.qy - dqx * rs.qz + dqy * rs.qw + dqz * rs.qx;
+            float nqz = dqw * rs.qz + dqx * rs.qy - dqy * rs.qx + dqz * rs.qw;
+            float nqw = dqw * rs.qw - dqx * rs.qx - dqy * rs.qy - dqz * rs.qz;
+            float qinv = 1.0f / sqrt(nqx * nqx + nqy * nqy + nqz * nqz + nqw * nqw);
+            rs.qx = nqx * qinv; rs.qy = nqy * qinv; rs.qz = nqz * qinv; rs.qw = nqw * qinv;
+        }
+        gR[i] = rs;
+    }
+
     gA[i] = pi;
     InterlockedMax(gStats[0], asuint(min(speed, gVmax)));
     InterlockedAdd(gStats[1], (uint)(pi.density / gRest * 64.0f + 0.5f));
@@ -217,4 +284,12 @@ KERNEL(CSPack) {
     gPos[3u * i + 0u] = p.px;
     gPos[3u * i + 1u] = p.py;
     gPos[3u * i + 2u] = p.pz;
+
+    RenderState rs = gR[i];
+    Instance inst;
+    inst.px = p.px; inst.py = p.py; inst.pz = p.pz;
+    inst.qx = rs.qx; inst.qy = rs.qy; inst.qz = rs.qz; inst.qw = rs.qw;
+    inst.sx = rs.sx; inst.sy = rs.sy; inst.sz = rs.sz;
+    inst.shape = rs.shape; inst.flags = rs.flags;
+    gInst[i] = inst;
 }

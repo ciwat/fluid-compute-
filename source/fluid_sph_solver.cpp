@@ -49,6 +49,7 @@ public:
 
     void set_particles(std::vector<FluidParticle> p) override {
         particles_ = std::move(p);
+        render_.assign(particles_.size(), FluidRenderState{});
         max_speed_ = 0.0f;
         stats_ = FluidStepStats{};
     }
@@ -59,6 +60,20 @@ public:
     FluidStateView state() const noexcept override {
         return {FluidStateKind::CpuArray, static_cast<std::uint32_t>(particles_.size()),
                 static_cast<std::uint32_t>(sizeof(FluidParticle)), particles_.data(), nullptr};
+    }
+
+    void set_render_state(std::vector<FluidRenderState> state) override {
+        if (state.size() == particles_.size()) render_ = std::move(state);
+    }
+    const std::vector<FluidRenderState>& render_state() const noexcept override { return render_; }
+
+    void download_instances(std::vector<FluidInstance>& out) override {
+        out.resize(particles_.size());
+        for (std::size_t i = 0; i < particles_.size(); ++i) {
+            const auto& p = particles_[i];
+            const auto& r = render_[i];
+            out[i] = {p.px, p.py, p.pz, r.qx, r.qy, r.qz, r.qw, r.sx, r.sy, r.sz, r.shape, r.flags};
+        }
     }
 
     void download_positions(std::vector<FluidVec3>& out) override {
@@ -188,10 +203,14 @@ private:
 
         // Pass 2: pressure + viscosity + gravity accelerations.
         accel_.resize(n * 3);
+        curl_.resize(n * 3);
         parallel_for(n, threads, [&](std::size_t b, std::size_t e, unsigned) {
             for (std::size_t k = b; k < e; ++k) {
                 const FluidParticle& pi = sorted_[k];
                 float ax = config_.gravity_x, ay = config_.gravity_y, az = config_.gravity_z;
+                const bool spin = config_.spin_response > 0.0f &&
+                                  (render_[order_[k]].flags & kFluidFlagObject) != 0u;
+                float curl_x = 0.0f, curl_y = 0.0f, curl_z = 0.0f;
                 const float rhoi = std::max(pi.density, 1.0e-6f);
                 const float pi_term = pi.pressure / (rhoi * rhoi);
                 for_neighbors(pi, [&](std::uint32_t j) {
@@ -205,12 +224,23 @@ private:
                     const float grad = d_.spiky * (h - d) * (h - d) / d;
                     const float pscale = -mass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad;
                     ax += pscale * rx; ay += pscale * ry; az += pscale * rz;
+                    if (spin) {  // curl v = (1/rho) sum m (v_i - v_j) x grad W
+                        const float gx = grad * rx, gy = grad * ry, gz = grad * rz;
+                        const float dvx = pi.vx - pj.vx, dvy = pi.vy - pj.vy, dvz = pi.vz - pj.vz;
+                        curl_x += dvy * gz - dvz * gy;
+                        curl_y += dvz * gx - dvx * gz;
+                        curl_z += dvx * gy - dvy * gx;
+                    }
                     const float visc = config_.viscosity * mass * d_.visc * (h - d) / (rhoj * rhoi);
                     ax += visc * (pj.vx - pi.vx);
                     ay += visc * (pj.vy - pi.vy);
                     az += visc * (pj.vz - pi.vz);
                 });
                 accel_[3 * k] = ax; accel_[3 * k + 1] = ay; accel_[3 * k + 2] = az;
+                if (spin) {
+                    const float scale = mass / rhoi;
+                    curl_[3 * k] = curl_x * scale; curl_[3 * k + 1] = curl_y * scale; curl_[3 * k + 2] = curl_z * scale;
+                }
             }
         });
 
@@ -239,6 +269,10 @@ private:
                         *vel[axis] = -std::abs(*vel[axis]) * config_.restitution;
                     }
                 }
+                FluidRenderState& rs = render_[order_[k]];
+                if (config_.spin_response > 0.0f && (rs.flags & kFluidFlagObject) != 0u)
+                    fluid_update_spin(rs, 0.5f * curl_[3 * k], 0.5f * curl_[3 * k + 1], 0.5f * curl_[3 * k + 2],
+                                      config_.spin_response, dt);  // omega = curl(v) / 2 for a body carried by the flow
                 local.max_speed = std::max(local.max_speed, std::min(speed, vmax));
                 local.density_sum += p.density;
                 particles_[order_[k]] = p;
@@ -262,7 +296,8 @@ private:
     std::vector<FluidParticle> particles_;
     std::vector<FluidParticle> sorted_;
     std::vector<std::uint32_t> keys_, order_, cell_start_, cursor_;
-    std::vector<float> accel_;
+    std::vector<float> accel_, curl_;
+    std::vector<FluidRenderState> render_;
     std::vector<Partial> partials_;
     std::uint32_t mask_ = 1023;
     float max_speed_ = 0.0f;

@@ -1,4 +1,5 @@
 #include "fluid_sph_solver.h"
+#include "fluid_sph_common.h"
 #include "particle_system.h"
 
 #include <algorithm>
@@ -167,6 +168,183 @@ static void test_backend_switching() {
           "CPU state view fields");
 }
 
+static void rotate_vec(const FluidRenderState& q, float vx, float vy, float vz, float out[3]) {
+    // v' = v + 2 qw (u x v) + 2 u x (u x v), u = (qx, qy, qz)
+    const float ux = q.qx, uy = q.qy, uz = q.qz;
+    const float cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    const float dx = uy * cz - uz * cy, dy = uz * cx - ux * cz, dz = ux * cy - uy * cx;
+    out[0] = vx + 2.0f * (q.qw * cx + dx);
+    out[1] = vy + 2.0f * (q.qw * cy + dy);
+    out[2] = vz + 2.0f * (q.qw * cz + dz);
+}
+
+// 8. Object particles spin with the flow: sign, size and orientation convention.
+static void test_spin_dynamics() {
+    std::printf("spin dynamics\n");
+    const unsigned side = 15;
+    const float spacing = 0.12f, omega = 2.0f;
+    FluidSPHConfig cfg;
+    cfg.threads = 1; cfg.gravity_y = 0.0f; cfg.viscosity = 0.0f; cfg.spin_response = 1000.0f;
+
+    auto make = [&](std::uint32_t flags, FluidSPHConfig c) {
+        auto s = make_cpu_fluid_solver(c);
+        std::vector<FluidParticle> v(side * side * side);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            const unsigned ix = i % side, iy = (i / side) % side, iz = i / (side * side);
+            const float x = (ix - 0.5f * (side - 1)) * spacing, y = (iy - 0.5f * (side - 1)) * spacing,
+                        z = (iz - 0.5f * (side - 1)) * spacing;
+            v[i] = {x, y, z, omega * z, 0, -omega * x, 0, 0};  // solid rotation about +Y
+        }
+        s->set_particles(v);
+        std::vector<FluidRenderState> rs(v.size());
+        for (auto& r : rs) r.flags = flags;
+        s->set_render_state(rs);
+        return s;
+    };
+    const std::size_t mid = side / 2 + (side / 2) * side + (side / 2) * side * side;
+
+    auto spinning = make(kFluidFlagActive | kFluidFlagObject, cfg);
+    spinning->step(1.0e-3f);
+    const auto& w = spinning->render_state()[mid];
+    std::printf("  interior angular velocity (%.3f, %.3f, %.3f), expected (0, %.1f, 0)\n", w.wx, w.wy, w.wz, omega);
+    CHECK(std::abs(w.wy - omega) < 0.1f * omega, "w_y = %.3f, expected about %.1f", w.wy, omega);
+    CHECK(std::abs(w.wx) < 0.05f && std::abs(w.wz) < 0.05f, "off-axis spin (%.3f, %.3f)", w.wx, w.wz);
+
+    // The orientation must turn the same way the particles move: x moves toward -z.
+    for (int i = 0; i < 10; ++i) spinning->step(0.005f);
+    float xr[3];
+    rotate_vec(spinning->render_state()[mid], 1.0f, 0.0f, 0.0f, xr);
+    const float expected_angle = omega * 0.95f * 0.05f;  // measured |w| is ~5% under omega, over 0.05 s
+    std::printf("  rotated x axis (%.3f, %.3f, %.3f); expected z about %.3f\n", xr[0], xr[1], xr[2], -std::sin(expected_angle));
+    CHECK(xr[2] < -0.06f && xr[2] > -0.13f, "x axis turned to z = %.3f (wrong direction or size)", xr[2]);
+    CHECK(std::abs(xr[1]) < 0.02f, "x axis tilted out of the xz plane: y = %.3f", xr[1]);
+    const auto& q = spinning->render_state()[mid];
+    CHECK(std::abs(q.qx * q.qx + q.qy * q.qy + q.qz * q.qz + q.qw * q.qw - 1.0f) < 1.0e-5f, "quaternion not unit length");
+
+    // Flag and switch gating.
+    auto plain = make(kFluidFlagActive, cfg);
+    plain->step(1.0e-3f);
+    CHECK(plain->render_state()[mid].wy == 0.0f && plain->render_state()[mid].qw == 1.0f, "non-object particle spun");
+    FluidSPHConfig off = cfg; off.spin_response = 0.0f;
+    auto disabled = make(kFluidFlagActive | kFluidFlagObject, off);
+    disabled->step(1.0e-3f);
+    CHECK(disabled->render_state()[mid].wy == 0.0f, "spin_response 0 must disable spin");
+}
+
+// Axis changes expose quaternion product order: R_y applied after R_x.
+static void test_spin_composition() {
+    std::printf("spin composition order\n");
+    FluidRenderState rs;
+    fluid_update_spin(rs, 5.0f, 0.0f, 0.0f, 1.0e6f, 0.1f);  // 0.5 rad about world x
+    fluid_update_spin(rs, 0.0f, 5.0f, 0.0f, 1.0e6f, 0.1f);  // then 0.5 rad about world y
+    float z[3];
+    rotate_vec(rs, 0.0f, 0.0f, 1.0f, z);
+    const float s = std::sin(0.5f), c = std::cos(0.5f);
+    CHECK(std::abs(z[0] - c * s) < 1.0e-5f && std::abs(z[1] + s) < 1.0e-5f && std::abs(z[2] - c * c) < 1.0e-5f,
+          "got (%.4f, %.4f, %.4f), expected (%.4f, %.4f, %.4f)", z[0], z[1], z[2], c * s, -s, c * c);
+    FluidRenderState capped;
+    fluid_update_spin(capped, 1.0e4f, 0.0f, 0.0f, 1.0e6f, 0.001f);
+    CHECK(std::abs(capped.wx - kFluidMaxSpin) < 1.0e-3f, "spin not capped: %.2f", capped.wx);
+}
+
+// 9. Render-state API: defaults, resets, size checks, instance records.
+static void test_render_state_api() {
+    std::printf("render state API\n");
+    auto s = make_cpu_fluid_solver();
+    std::vector<FluidParticle> v(10);
+    for (std::size_t i = 0; i < v.size(); ++i) v[i] = {float(i), 1.0f, 2.0f, 0, 0, 0, 0, 0};
+    s->set_particles(v);
+    CHECK(s->render_state().size() == 10 && s->render_state()[3].qw == 1.0f && s->render_state()[3].sx == 1.0f &&
+          s->render_state()[3].flags == kFluidFlagActive, "default render state");
+
+    std::vector<FluidRenderState> wrong(7);
+    s->set_render_state(wrong);
+    CHECK(s->render_state().size() == 10, "wrong-sized render state must be ignored");
+
+    std::vector<FluidRenderState> rs(10);
+    rs[4].shape = 3; rs[4].sx = 2.0f; rs[4].sy = 3.0f; rs[4].sz = 4.0f; rs[4].flags = kFluidFlagActive | kFluidFlagObject;
+    s->set_render_state(rs);
+    std::vector<FluidInstance> inst;
+    s->download_instances(inst);
+    CHECK(inst.size() == 10 && inst[4].px == 4.0f && inst[4].py == 1.0f && inst[4].pz == 2.0f, "instance position");
+    CHECK(inst[4].shape == 3 && inst[4].sx == 2.0f && inst[4].sy == 3.0f && inst[4].sz == 4.0f &&
+          inst[4].flags == (kFluidFlagActive | kFluidFlagObject) && inst[4].qw == 1.0f, "instance attributes");
+
+    s->set_particles(v);  // a fresh particle set resets render state
+    CHECK(s->render_state()[4].shape == 0 && s->render_state()[4].sx == 1.0f, "set_particles must reset render state");
+}
+
+// 10. Quaternion -> Jitter angle/axis conversion.
+static void test_angle_axis() {
+    std::printf("quaternion to angle/axis\n");
+    float a[4];
+    const float h = std::sqrt(0.5f);
+    fluid_quaternion_to_angle_axis(0, 0, 0, 1, a);
+    CHECK(a[0] == 0.0f && a[1] == 0.0f && a[2] == 0.0f && a[3] == 1.0f, "identity -> 0 about (0,0,1), got %.3f (%.2f %.2f %.2f)", a[0], a[1], a[2], a[3]);
+    fluid_quaternion_to_angle_axis(0, h, 0, h, a);  // 90 degrees about +Y
+    CHECK(std::abs(a[0] - 90.0f) < 1e-3f && std::abs(a[2] - 1.0f) < 1e-5f && std::abs(a[1]) < 1e-5f, "90 about y: %.3f (%.3f %.3f %.3f)", a[0], a[1], a[2], a[3]);
+    fluid_quaternion_to_angle_axis(0, -h, 0, -h, a);  // same rotation, opposite sign
+    CHECK(std::abs(a[0] - 90.0f) < 1e-3f && std::abs(a[2] - 1.0f) < 1e-5f, "negated quaternion must give the same rotation: %.3f (%.3f %.3f %.3f)", a[0], a[1], a[2], a[3]);
+    fluid_quaternion_to_angle_axis(1, 0, 0, 0, a);  // 180 about +X
+    CHECK(std::abs(a[0] - 180.0f) < 1e-3f && std::abs(a[1] - 1.0f) < 1e-5f, "180 about x: %.3f (%.3f %.3f %.3f)", a[0], a[1], a[2], a[3]);
+    const float s = std::sin(0.25f), c = std::cos(0.25f), n = 1.0f / std::sqrt(14.0f);  // 0.5 rad about (1,2,3)
+    fluid_quaternion_to_angle_axis(s * 1 * n, s * 2 * n, s * 3 * n, c, a);
+    CHECK(std::abs(a[0] - 0.5f * 57.29578f) < 1e-3f && std::abs(a[1] - n) < 1e-5f && std::abs(a[2] - 2 * n) < 1e-5f && std::abs(a[3] - 3 * n) < 1e-5f,
+          "tilted axis: %.3f (%.4f %.4f %.4f)", a[0], a[1], a[2], a[3]);
+}
+
+// 11. Object layout, shape groups and instance output.
+static void test_object_layout() {
+    std::printf("object layout and instance groups\n");
+    ParticleSystem ps(2000);
+    ps.set_object_count(100);
+    ps.set_shape_count(3);
+    std::vector<InstanceGroup> g;
+    ps.step(1.0f / 120.0f);
+    ps.build_instances(g);
+    CHECK(g.size() == 3, "expected 3 groups, got %zu", g.size());
+    CHECK(g[0].count() == 34 && g[1].count() == 33 && g[2].count() == 33, "group sizes %zu %zu %zu", g[0].count(), g[1].count(), g[2].count());
+    CHECK(g[0].rotate.size() == 4 * g[0].count() && g[0].scale.size() == 3 * g[0].count(), "matrix cell sizes");
+    CHECK(g[0].rotate[0] == 0.0f && g[0].rotate[3] == 1.0f, "an unrotated object must report identity rotation");
+    CHECK(g[0].scale[0] == 1.0f, "default scale");
+
+    ps.set_param("object_scale", 2.5f);
+    ps.build_instances(g);
+    CHECK(g[1].scale[0] == 2.5f && g[1].scale[2] == 2.5f, "object_scale not applied: %.3f", g[1].scale[0]);
+
+    CHECK(ps.assign_shape(0, 2), "assign_shape rejected a valid request");
+    CHECK(!ps.assign_shape(5000, 0) && !ps.assign_shape(0, 3), "assign_shape accepted out-of-range arguments");
+    ps.build_instances(g);
+    CHECK(g[0].count() == 33 && g[2].count() == 34, "assign_shape did not move the instance (%zu / %zu)", g[0].count(), g[2].count());
+
+    ps.set_object_count(2);
+    ps.set_shape_count(4);
+    ps.build_instances(g);
+    CHECK(g.size() == 4 && g[0].count() == 1 && g[1].count() == 1, "two objects over four shapes");
+    CHECK(g[2].count() == 1 && g[2].scale[0] == 0.0f && g[3].scale[2] == 0.0f, "empty groups must hold one invisible instance");
+
+    ps.set_object_count(0);
+    ps.build_instances(g);
+    CHECK(g[0].scale[0] == 0.0f, "no objects: every group should be a single invisible instance");
+
+    // Objects are spread evenly and are real particles: positions match the particle list.
+    ParticleSystem small(10);
+    small.set_object_count(5);
+    std::vector<InstanceGroup> sg;
+    small.build_instances(sg);
+    CHECK(sg[0].count() == 5, "5 objects of 10 particles, got %zu", sg[0].count());
+    CHECK(small.positions()[0].x == sg[0].position[0] && small.positions()[2].x == sg[0].position[3] &&
+          small.positions()[8].x == sg[0].position[12], "objects should be particles 0,2,4,6,8");
+
+    // More objects than particles is clamped; layout survives init/reset.
+    ps.set_object_count(5000000);
+    ps.resize(300);
+    ps.build_instances(g);
+    std::size_t total = 0;
+    for (auto& grp : g) total += grp.count();
+    CHECK(total == 300, "all 300 particles should be objects, got %zu", total);
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -175,6 +353,11 @@ int main() {
     test_nan_recovery();
     test_config();
     test_backend_switching();
+    test_spin_dynamics();
+    test_spin_composition();
+    test_render_state_api();
+    test_angle_axis();
+    test_object_layout();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

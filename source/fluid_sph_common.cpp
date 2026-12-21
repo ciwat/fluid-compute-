@@ -15,6 +15,7 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
     out.cfl = std::clamp(c.cfl, 0.05f, 1.0f);
     out.max_substeps = std::clamp<std::uint32_t>(c.max_substeps, 1, 32);
     out.threads = std::min<std::uint32_t>(c.threads, 16);
+    out.spin_response = std::max(c.spin_response, 0.0f);
     if (!(c.bounds_min < c.bounds_max)) {
         out.bounds_min = previous.bounds_min;
         out.bounds_max = previous.bounds_max;
@@ -52,4 +53,43 @@ std::uint32_t fluid_table_size(std::size_t n) {
     std::size_t table = 1024;
     while (table < n && table < (std::size_t{1} << 22)) table <<= 1;
     return static_cast<std::uint32_t>(table);
+}
+
+void fluid_update_spin(FluidRenderState& rs, float tx, float ty, float tz, float response, float dt) {
+    const float blend = std::min(1.0f, response * dt);
+    rs.wx += (tx - rs.wx) * blend;
+    rs.wy += (ty - rs.wy) * blend;
+    rs.wz += (tz - rs.wz) * blend;
+
+    const float wmag = std::sqrt(rs.wx * rs.wx + rs.wy * rs.wy + rs.wz * rs.wz);
+    if (wmag > kFluidMaxSpin) {
+        const float s = kFluidMaxSpin / wmag;
+        rs.wx *= s; rs.wy *= s; rs.wz *= s;
+    }
+    const float w = std::min(wmag, kFluidMaxSpin);
+    const float angle = w * dt;
+    if (angle > 1.0e-8f) {
+        const float half_angle = 0.5f * angle;
+        const float k = std::sin(half_angle) / w;
+        const float dx = rs.wx * k, dy = rs.wy * k, dz = rs.wz * k, dw = std::cos(half_angle);
+        // q = dq * q (rotation by w about the world axes, applied after the current orientation)
+        const float nx = dw * rs.qx + dx * rs.qw + dy * rs.qz - dz * rs.qy;
+        const float ny = dw * rs.qy - dx * rs.qz + dy * rs.qw + dz * rs.qx;
+        const float nz = dw * rs.qz + dx * rs.qy - dy * rs.qx + dz * rs.qw;
+        const float nw = dw * rs.qw - dx * rs.qx - dy * rs.qy - dz * rs.qz;
+        const float inv = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
+        rs.qx = nx * inv; rs.qy = ny * inv; rs.qz = nz * inv; rs.qw = nw * inv;
+    }
+}
+
+void fluid_quaternion_to_angle_axis(float qx, float qy, float qz, float qw, float out[4]) {
+    constexpr float kRadToDeg = 57.29577951308232f;
+    const float sign = qw < 0.0f ? -1.0f : 1.0f;
+    const float w = std::clamp(sign * qw, 0.0f, 1.0f);
+    const float s = std::sqrt(std::max(0.0f, 1.0f - w * w));
+    out[0] = 0.0f; out[1] = 0.0f; out[2] = 0.0f; out[3] = 1.0f;
+    if (s > 1.0e-6f) {
+        out[0] = 2.0f * std::acos(w) * kRadToDeg;
+        out[1] = sign * qx / s; out[2] = sign * qy / s; out[3] = sign * qz / s;
+    }
 }

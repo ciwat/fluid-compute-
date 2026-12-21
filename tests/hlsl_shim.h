@@ -16,6 +16,8 @@ struct uint3 { uint x, y, z; };
 using std::abs;
 using std::floor;
 using std::isfinite;
+using std::sin;
+using std::cos;
 using std::sqrt;
 
 template <class T> T clamp(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }

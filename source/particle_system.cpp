@@ -1,4 +1,5 @@
 #include "particle_system.h"
+#include "fluid_sph_common.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -33,8 +34,67 @@ void ParticleSystem::reset() {
         positions_[i] = {p.px, p.py, p.pz};
     }
     solver_->set_particles(std::move(particles));
-    if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0')
+    if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0') {
         fall_back_to_cpu(solver_->last_error());  // the CPU backend is active afterwards, so this cannot recurse
+        return;
+    }
+    std::vector<FluidRenderState> state(count_);  // fresh orientation, spin and scale
+    apply_object_layout(state);
+    solver_->set_render_state(std::move(state));
+}
+
+void ParticleSystem::apply_object_layout(std::vector<FluidRenderState>& state) const {
+    const std::size_t n = state.size();
+    const std::size_t objects = std::min<std::size_t>(object_count_, n);
+    for (auto& s : state) { s.flags = kFluidFlagActive; s.shape = 0; }
+    for (std::size_t j = 0; j < objects; ++j) {
+        const std::size_t i = j * n / objects;  // evenly spread, strictly increasing because objects <= n
+        state[i].flags = kFluidFlagActive | kFluidFlagObject;
+        state[i].shape = static_cast<std::uint32_t>(j % shape_count_);
+    }
+}
+
+void ParticleSystem::set_object_count(std::uint32_t count) {
+    object_count_ = std::min<std::uint32_t>(count, 1000000);
+    auto state = solver_->render_state();  // keep orientation and spin of particles that stay objects
+    apply_object_layout(state);
+    solver_->set_render_state(std::move(state));
+}
+
+void ParticleSystem::set_shape_count(std::uint32_t shapes) {
+    shape_count_ = std::clamp<std::uint32_t>(shapes, 1, 64);
+    auto state = solver_->render_state();
+    apply_object_layout(state);
+    solver_->set_render_state(std::move(state));
+}
+
+bool ParticleSystem::assign_shape(std::uint32_t particle, std::uint32_t shape) {
+    if (particle >= count_ || shape >= shape_count_) return false;
+    auto state = solver_->render_state();
+    state[particle].shape = shape;
+    solver_->set_render_state(std::move(state));
+    return true;
+}
+
+void ParticleSystem::build_instances(std::vector<InstanceGroup>& groups) {
+    solver_->download_instances(instances_);
+    groups.assign(shape_count_, InstanceGroup{});
+    for (const FluidInstance& in : instances_) {
+        if (!(in.flags & kFluidFlagObject)) continue;
+        InstanceGroup& g = groups[std::min<std::uint32_t>(in.shape, shape_count_ - 1)];
+        float aa[4];
+        fluid_quaternion_to_angle_axis(in.qx, in.qy, in.qz, in.qw, aa);
+        g.position.insert(g.position.end(), {in.px, in.py, in.pz});
+        g.rotate.insert(g.rotate.end(), {aa[0], aa[1], aa[2], aa[3]});
+        g.scale.insert(g.scale.end(), {in.sx * object_scale_, in.sy * object_scale_, in.sz * object_scale_});
+    }
+    for (InstanceGroup& g : groups) {
+        if (g.count() == 0) {
+            g.position = {0.0f, 0.0f, 0.0f};
+            g.rotate = {0.0f, 0.0f, 0.0f, 1.0f};
+            g.scale = {0.0f, 0.0f, 0.0f};
+        }
+    }
 }
 
 void ParticleSystem::step(float dt) {
@@ -69,6 +129,7 @@ bool ParticleSystem::set_backend(FluidBackend backend, std::string* error) {
         return false;
     }
     next->set_particles(solver_->particles());  // full readback from the old backend
+    next->set_render_state(solver_->render_state());
     if (next->last_error()[0] != '\0') {
         if (error) *error = next->last_error();
         return false;
@@ -100,6 +161,7 @@ void ParticleSystem::set_bounds(float minimum, float maximum) {
 
 bool ParticleSystem::set_param(const std::string& name, float value) {
     if (!std::isfinite(value)) return false;
+    if (name == "object_scale") { object_scale_ = std::max(value, 0.0f); return true; }
     auto config = solver_->config();
     if      (name == "radius")       config.support_radius   = value;
     else if (name == "rest_density") config.rest_density     = value;
@@ -111,6 +173,7 @@ bool ParticleSystem::set_param(const std::string& name, float value) {
     else if (name == "cfl")          config.cfl              = value;
     else if (name == "substeps")     config.max_substeps     = static_cast<std::uint32_t>(std::max(value, 1.0f));
     else if (name == "threads")      config.threads          = static_cast<std::uint32_t>(std::max(value, 0.0f));
+    else if (name == "spin_response") config.spin_response   = value;  // 0 turns object spin off
     else return false;
     solver_->set_config(config);
     return true;

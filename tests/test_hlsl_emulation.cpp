@@ -7,6 +7,7 @@
 #include "fluid_sph_solver.h"
 
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <vector>
 
@@ -22,6 +23,8 @@ static int g_failures = 0;
     } while (0)
 
 static_assert(sizeof(Particle) == sizeof(FluidParticle), "HLSL Particle must match FluidParticle");
+static_assert(sizeof(RenderState) == sizeof(FluidRenderState), "HLSL RenderState must match FluidRenderState");
+static_assert(sizeof(Instance) == sizeof(FluidInstance), "HLSL Instance must match FluidInstance");
 
 // Mirrors the host flow of the D3D11 backend, one dispatch at a time.
 class EmulatedGpu {
@@ -33,8 +36,12 @@ public:
         d_ = fluid_derive(cfg_);
     }
 
-    void upload(const std::vector<FluidParticle>& p) {
+    void upload(const std::vector<FluidParticle>& p, const std::vector<FluidRenderState>* render = nullptr) {
         n_ = p.size();
+        r_.resize(n_);
+        const std::vector<FluidRenderState> defaults(n_);
+        std::memcpy(static_cast<void*>(r_.data()), (render ? render->data() : defaults.data()), n_ * sizeof(RenderState));
+        inst_.assign(n_, Instance{});
         a_.resize(n_);
         b_.resize(n_);
         std::memcpy(a_.data(), p.data(), n_ * sizeof(Particle));
@@ -67,6 +74,8 @@ public:
     float mean_density_ratio() const { return mean_density_ratio_; }
     uint substeps() const { return substeps_; }
     const std::vector<float>& packed_positions() const { return pos_; }
+    const std::vector<RenderState>& render() const { return r_; }
+    const std::vector<Instance>& instances() const { return inst_; }
 
 private:
     template <class K>
@@ -84,6 +93,10 @@ private:
         gNext = {next_.data(), next_.size()};
         gStats = {stats_.data(), stats_.size()};
         gPos = {pos_.data(), pos_.size()};
+        gR = {r_.data(), r_.size()};
+        gInst = {inst_.data(), inst_.size()};
+        gSpinResponse = cfg_.spin_response;
+        gMaxSpin = kFluidMaxSpin;
         gH2 = d_.h2; gInvH = d_.inv_h; gH = cfg_.support_radius; gMass = d_.mass;
         gPoly6 = d_.poly6; gSpiky = d_.spiky; gVisc = d_.visc; gStiffness = d_.stiffness;
         gRest = cfg_.rest_density; gViscosity = cfg_.viscosity;
@@ -104,6 +117,8 @@ private:
     std::vector<int> head_, next_;
     std::vector<uint> stats_;
     std::vector<float> pos_;
+    std::vector<RenderState> r_;
+    std::vector<Instance> inst_;
     float max_speed_ = 0.0f, mean_density_ratio_ = 0.0f;
     uint substeps_ = 0;
 };
@@ -214,10 +229,107 @@ static void test_nan_and_bounds() {
     CHECK(ok, "non-finite or out-of-bounds particle survived");
 }
 
+// A rigidly rotating cloud makes object particles spin. The GPU kernels must
+// track the CPU solver's orientation and angular velocity.
+static void test_spin_parity() {
+    std::printf("spin parity (20 frames about Y, then 20 about X)\n");
+    FluidSPHConfig cfg; cfg.threads = 1; cfg.gravity_y = 0.0f;
+    const float omega = 2.0f;
+    auto init = lattice(10, cfg.particle_spacing, 0.0f);
+    for (auto& p : init) {  // solid-body rotation about +Y
+        p.vx = omega * p.pz;
+        p.vz = -omega * p.px;
+    }
+    std::vector<FluidRenderState> rs(init.size());
+    for (std::size_t i = 0; i < rs.size(); ++i) {
+        rs[i].flags = kFluidFlagActive | ((i % 3 != 0) ? kFluidFlagObject : 0u);  // a third are not objects
+        rs[i].sx = 1.0f + 0.01f * static_cast<float>(i % 7);
+        rs[i].shape = static_cast<std::uint32_t>(i % 3);
+    }
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    cpu->set_render_state(rs);
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init, &rs);
+    for (int f = 0; f < 20; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+
+    double peak_wy_before = 0.0;
+    for (const auto& r : cpu->render_state()) peak_wy_before = std::max(peak_wy_before, (double)std::abs(r.wy));
+
+    // Switch the rotation axis from +Y to +X halfway. Rotations about one axis
+    // commute, so only a changing axis exposes a wrong quaternion product order.
+    {
+        auto rotate_about_x = [omega](std::vector<FluidParticle> p) {
+            for (auto& q : p) { q.vx = 0.0f; q.vy = -omega * q.pz; q.vz = omega * q.py; }
+            return p;
+        };
+        const auto cpu_rs = cpu->render_state();
+        std::vector<FluidParticle> cpu_p = cpu->particles();
+        std::vector<FluidParticle> gpu_p(init.size());
+        std::memcpy(static_cast<void*>(gpu_p.data()), gpu.particles().data(), gpu_p.size() * sizeof(FluidParticle));
+        std::vector<FluidRenderState> gpu_rs(init.size());
+        std::memcpy(static_cast<void*>(gpu_rs.data()), gpu.render().data(), gpu_rs.size() * sizeof(FluidRenderState));
+        cpu->set_particles(rotate_about_x(cpu_p));
+        cpu->set_render_state(cpu_rs);
+        gpu.upload(rotate_about_x(gpu_p), &gpu_rs);
+    }
+    for (int f = 0; f < 20; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+
+    double worst_q = 0.0, worst_w = 0.0, worst_static = 0.0, non_object_spin = 0.0, max_wx = 0.0;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->render_state()[i];
+        const auto& g = gpu.render()[i];
+        worst_q = std::max({worst_q, (double)std::abs(c.qx - g.qx), (double)std::abs(c.qy - g.qy),
+                            (double)std::abs(c.qz - g.qz), (double)std::abs(c.qw - g.qw)});
+        worst_w = std::max({worst_w, (double)std::abs(c.wx - g.wx), (double)std::abs(c.wy - g.wy), (double)std::abs(c.wz - g.wz)});
+        max_wx = std::max(max_wx, (double)std::abs(c.wx));
+        worst_static = std::max(worst_static, (double)std::abs(c.sx - g.sx) + (double)(c.shape != g.shape) + (double)(c.flags != g.flags));
+        if (!(c.flags & kFluidFlagObject))
+            non_object_spin = std::max(non_object_spin, (double)(std::abs(c.wy) + std::abs(g.wy) + std::abs(c.qy) + std::abs(g.qy) +
+                                                                  std::abs(c.wx) + std::abs(g.wx) + std::abs(c.qx) + std::abs(g.qx)));
+    }
+    std::printf("  worst orientation diff %.2e, worst angular-velocity diff %.2e, peak |w_y| before switch %.2f, |w_x| after %.2f\n",
+                worst_q, worst_w, peak_wy_before, max_wx);
+    CHECK(peak_wy_before > 0.5 && max_wx > 0.5, "spin did not happen about both axes (y before switch %.3f, x after %.3f)",
+          peak_wy_before, max_wx);
+    CHECK(worst_q < 1.0e-4, "orientation diverged by %.2e", worst_q);
+    CHECK(worst_w < 1.0e-2, "angular velocity diverged by %.2e", worst_w);
+    CHECK(worst_static == 0.0, "scale/shape/flags changed");
+    CHECK(non_object_spin == 0.0, "a non-object particle spun");
+}
+
+// The packed readback record must mirror particle + render state exactly.
+static void test_instance_record() {
+    std::printf("instance record\n");
+    FluidSPHConfig cfg;
+    auto init = lattice(7, 0.12f, 0.0f);
+    std::vector<FluidRenderState> rs(init.size());
+    for (std::size_t i = 0; i < rs.size(); ++i) {
+        rs[i].sx = 0.5f + static_cast<float>(i % 5);
+        rs[i].sy = 1.5f; rs[i].sz = 2.5f;
+        rs[i].shape = static_cast<std::uint32_t>(i % 4);
+        rs[i].flags = (i % 2) ? kFluidFlagActive | kFluidFlagObject : kFluidFlagActive;
+    }
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init, &rs);
+    gpu.step(1.0f / 120.0f);
+    bool same = true;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const Particle& p = gpu.particles()[i];
+        const RenderState& r = gpu.render()[i];
+        const Instance& n = gpu.instances()[i];
+        same &= n.px == p.px && n.py == p.py && n.pz == p.pz && n.qx == r.qx && n.qy == r.qy && n.qz == r.qz &&
+                n.qw == r.qw && n.sx == r.sx && n.sy == r.sy && n.sz == r.sz && n.shape == r.shape && n.flags == r.flags;
+    }
+    CHECK(same, "instance record differs from particle/render state");
+}
+
 int main() {
     test_first_step_density();
     test_trajectory_parity();
     test_pack();
+    test_spin_parity();
+    test_instance_record();
     test_nan_and_bounds();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall HLSL emulation tests passed\n", g_failures);
     return g_failures ? 1 : 0;

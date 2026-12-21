@@ -8,6 +8,15 @@
 
 enum class FluidBackend { Cpu, GpuD3D11 };
 
+// One shape's worth of input for jit.gl.multiple, ready to copy into float32
+// matrices with one cell per instance.
+struct InstanceGroup {
+    std::vector<float> position;  // 3 per instance
+    std::vector<float> rotate;    // 4 per instance: angle in degrees, then axis x y z (Jitter's `rotate` format)
+    std::vector<float> scale;     // 3 per instance
+    std::size_t count() const { return position.size() / 3; }
+};
+
 class ParticleSystem {
 public:
     explicit ParticleSystem(std::uint32_t count = 10000);
@@ -20,6 +29,22 @@ public:
     // Named scalar parameters (radius, rest_density, spacing, mass, sound_speed,
     // viscosity, restitution, cfl, substeps, threads). Returns false if unknown.
     bool set_param(const std::string& name, float value);
+
+    // ---- object particles (drawn as instanced meshes) ----
+    // `count` particles, spread evenly through the particle list, become
+    // objects: they spin with the flow and appear in the instance output.
+    // Their shape ids cycle through 0..shapes-1. Both calls also discard any
+    // per-particle assign_shape() choices.
+    void set_object_count(std::uint32_t count);
+    void set_shape_count(std::uint32_t shapes);
+    bool assign_shape(std::uint32_t particle, std::uint32_t shape);  // false if out of range
+    std::uint32_t object_count() const noexcept { return object_count_; }
+    std::uint32_t shape_count() const noexcept { return shape_count_; }
+
+    // Reads the current state and groups the object particles by shape.
+    // Always returns shape_count() groups; an empty group holds one invisible
+    // (zero-scale) instance because Jitter matrices cannot have zero cells.
+    void build_instances(std::vector<InstanceGroup>& groups);
 
     // Switches solver, carrying particles over. On failure the current backend
     // stays active, *error says why, and false is returned.
@@ -47,5 +72,11 @@ private:
     D3D11SolverOptions gpu_options_{};
     std::string pending_error_;
     std::size_t count_ = 0;
+    std::uint32_t object_count_ = 1000;
+    std::uint32_t shape_count_ = 1;
+    float object_scale_ = 1.0f;
+    std::vector<FluidInstance> instances_;
+
+    void apply_object_layout(std::vector<FluidRenderState>& state) const;
     std::vector<FluidVec3> positions_;
 };

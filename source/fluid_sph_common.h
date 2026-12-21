@@ -22,6 +22,13 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& requested, const Flui
 FluidDerived fluid_derive(const FluidSPHConfig& config);
 
 constexpr float kFluidMaxStepDt = 0.02f;
+constexpr float kFluidMaxSpin = 50.0f;  // rad/s safety clamp on object spin
+
+// Moves angular velocity toward `target` (rad/s) at `response` per second, clamps
+// it, and rotates the orientation by it over dt (exact axis-angle step).
+// The GPU kernel repeats this math in fluid_kernels.hlsl; tests keep them in step.
+void fluid_update_spin(FluidRenderState& rs, float target_x, float target_y, float target_z,
+                       float response, float dt);
 
 // Splits one frame into CFL-limited substeps. Returns the substep count and
 // writes the (clamped) frame dt split evenly into *sub_dt.
@@ -29,3 +36,8 @@ std::uint32_t fluid_plan_substeps(const FluidSPHConfig& config, float dt, float 
 
 // Hash-grid bucket count: power of two >= n, within [1024, 2^22].
 std::uint32_t fluid_table_size(std::size_t n);
+
+// Converts a unit quaternion to Jitter's `rotate` format: angle in degrees plus
+// an axis, taking the shorter rotation (angle in [0, 180]). The identity maps to
+// angle 0 about (0, 0, 1), matching Jitter's default. out = {angle, x, y, z}.
+void fluid_quaternion_to_angle_axis(float qx, float qy, float qz, float qw, float out[4]);

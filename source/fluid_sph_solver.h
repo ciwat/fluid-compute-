@@ -12,6 +12,31 @@ struct FluidParticle {
 
 struct FluidVec3 { float x, y, z; };
 
+enum : std::uint32_t {
+    kFluidFlagActive = 1u,   // particle takes part in the simulation
+    kFluidFlagObject = 2u,   // particle is drawn as an instanced object (and spins with the flow)
+};
+
+// Per-particle state used only for rendering instanced objects. Kept apart from
+// FluidParticle so the SPH kernels never touch it unless a particle is an object.
+// 48 bytes; layout must match RenderState in fluid_kernels.hlsl.
+struct FluidRenderState {
+    float qx = 0.0f, qy = 0.0f, qz = 0.0f, qw = 1.0f;   // orientation, unit quaternion
+    float wx = 0.0f, wy = 0.0f, wz = 0.0f;              // angular velocity, rad/s, world frame
+    std::uint32_t flags = kFluidFlagActive;
+    float sx = 1.0f, sy = 1.0f, sz = 1.0f;              // visual scale
+    std::uint32_t shape = 0;                            // which shape/mesh group
+};
+
+// One readback record per particle: everything a renderer needs. 48 bytes.
+struct FluidInstance {
+    float px, py, pz;
+    float qx, qy, qz, qw;
+    float sx, sy, sz;
+    std::uint32_t shape;
+    std::uint32_t flags;
+};
+
 struct FluidSPHConfig {
     float support_radius = 0.25f;     // kernel support h
     float rest_density = 1000.0f;
@@ -27,6 +52,7 @@ struct FluidSPHConfig {
     std::uint32_t max_substeps = 4;   // upper bound on CFL substeps per step()
     std::uint32_t threads = 0;        // 0 = hardware concurrency (capped at 16)
     bool clamp_negative_pressure = true;
+    float spin_response = 8.0f;       // 1/s: how fast object particles adopt the flow's rotation; 0 = no spin
 };
 
 struct FluidStepStats {
@@ -65,6 +91,14 @@ public:
     // Copies current positions in user order. This is the cheap per-frame path:
     // a GPU backend reads back just xyz, not whole particles.
     virtual void download_positions(std::vector<FluidVec3>& out) = 0;
+
+    // Per-particle render state. set_render_state() ignores a vector whose size
+    // differs from the particle count. set_particles() resets it to defaults.
+    // render_state() is a slow path on the GPU (full readback).
+    virtual void set_render_state(std::vector<FluidRenderState> state) = 0;
+    virtual const std::vector<FluidRenderState>& render_state() const noexcept = 0;
+    // Position + orientation + scale + shape + flags for every particle, in user order.
+    virtual void download_instances(std::vector<FluidInstance>& out) = 0;
     virtual const char* backend_name() const noexcept = 0;
     virtual FluidStateView state() const noexcept = 0;
     // Non-empty once the backend has failed irrecoverably (for example a GPU
