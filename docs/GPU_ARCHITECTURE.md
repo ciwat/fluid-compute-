@@ -91,7 +91,7 @@ texture, or staying on readback.
 ## Next implementation steps
 
 1. Done: render state in a separate buffer; instance matrices for `jit.gl.multiple`.
-2. Phase 1 in Max: instanced duck mesh into an offscreen depth target via `jit.gl.node @capture 1`.
+2. Phases 1 and 2 in Max: written as `examples/fluid_depth.maxpat` (two `jit.gl.node @capture 1` float targets, depth shaders, `jit.gl.slab` selector). Not yet run in Max.
 3. Coarse occupancy field: a count per coarse cell via atomic add, on its own
    grid, independent of the physics grid (phase 5).
 4. Replace the linked-list grid with sorted cell ranges if profiling shows

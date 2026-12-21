@@ -1,0 +1,36 @@
+<jittershader name="fc_depth_mesh">
+	<description>Object depth: writes view-space distance (metres) into red for any mesh (duck instances).</description>
+	<param name="MV" type="mat4" state="MODELVIEW_MATRIX" />
+	<param name="MVP" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
+	<param name="pos" type="vec3" state="POSITION" />
+	<language name="glsl" version="1.5">
+		<bind param="MV" program="vp" />
+		<bind param="MVP" program="vp" />
+		<bind param="pos" program="vp" />
+		<program name="vp" type="vertex">
+<![CDATA[
+#version 330 core
+in vec3 pos;
+uniform mat4 MV;
+uniform mat4 MVP;
+out jit_PerVertex { smooth float vdepth; } jit_out;
+void main(){
+    vec4 v = MV * vec4(pos, 1.0);
+    jit_out.vdepth = max(-v.z, 0.0);
+    gl_Position = MVP * vec4(pos, 1.0);
+}
+]]>
+		</program>
+		<program name="fp" type="fragment">
+<![CDATA[
+#version 330 core
+in jit_PerVertex { smooth float vdepth; } jit_in;
+layout (location = 0) out vec4 outColor;
+void main(){
+
+    outColor = vec4(jit_in.vdepth, jit_in.vdepth, jit_in.vdepth, 1.0);
+}
+]]>
+		</program>
+	</language>
+</jittershader>
