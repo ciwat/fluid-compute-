@@ -48,13 +48,9 @@ void main(){
 }'''
 
 files = {}
-files["fc_depth_points.jxs"] = jxs(
-    "fc_depth_points",
-    "Particle depth: writes view-space distance (metres) into red. Round points, size attenuated with distance.",
-    MV + ['<param name="pointsize" type="float" default="0.1" />',
-          '<param name="viewheight" type="float" default="360.0" />'],
-    ["MV", "MVP", "pos", "pointsize", "viewheight"], [],
-    '''#version 330 core
+POINT_PARAMS = ['<param name="pointsize" type="float" default="0.1" />',
+                '<param name="viewheight" type="float" default="360.0" />']
+POINT_VP = '''#version 330 core
 in vec3 pos;
 uniform mat4 MV;
 uniform mat4 MVP;
@@ -68,8 +64,47 @@ void main(){
     gl_Position = MVP * vec4(pos, 1.0);
     // jit.gl.camera default lens_angle is 45 deg: pixels = size / (2 d tan(22.5deg)) * height
     gl_PointSize = max(pointsize / (0.8284 * d) * viewheight, 1.0);
-}''',
-    DEPTH_FP % '    vec2 c = gl_PointCoord * 2.0 - 1.0;\n    if (dot(c, c) > 1.0) discard;')
+}'''
+files["fc_depth_points.jxs"] = jxs(
+    "fc_depth_points",
+    "Particle depth: writes the view-space distance (metres) of the sphere's front surface into red, and the matching gl_FragDepth. Needs @point_mode user_shader on the mesh.",
+    MV + POINT_PARAMS + ['<param name="PM" type="mat4" state="PROJECTION_MATRIX" />',
+                         '<param name="fragdepth" type="int" default="1" />'],
+    ["MV", "MVP", "pos", "pointsize", "viewheight"], ["pointsize", "PM", "fragdepth"],
+    POINT_VP,
+    '''#version 330 core
+in jit_PerVertex { smooth float vdepth; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform float pointsize;
+uniform mat4 PM;
+uniform int fragdepth;    // 1: write the sphere-surface depth to the depth buffer too
+void main(){
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(c, c);
+    if (r2 > 1.0) discard;
+    float d = max(jit_in.vdepth - sqrt(1.0 - r2) * 0.5 * pointsize, 0.001);
+    outColor = vec4(d, d, d, 1.0);
+    float ndc = (PM[2][2] * -d + PM[3][2]) / d;
+    gl_FragDepth = (fragdepth == 1) ? (ndc * 0.5 + 0.5) : gl_FragCoord.z;
+}''')
+
+files["fc_thick_points.jxs"] = jxs(
+    "fc_thick_points",
+    "Particle thickness: each point adds the chord length of its sphere (metres) along the view ray. Render additively (blend_mode 1 1, no depth test). Needs @point_mode user_shader.",
+    MV + POINT_PARAMS,
+    ["MV", "MVP", "pos", "pointsize", "viewheight"], ["pointsize"],
+    POINT_VP,
+    '''#version 330 core
+in jit_PerVertex { smooth float vdepth; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform float pointsize;
+void main(){
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(c, c);
+    if (r2 > 1.0) discard;
+    float t = pointsize * sqrt(1.0 - r2);
+    outColor = vec4(t, t, t, 1.0);
+}''')
 
 files["fc_depth_mesh.jxs"] = jxs(
     "fc_depth_mesh",
@@ -176,7 +211,7 @@ obj("nodeP", f"jit.gl.node {W} @name fcd_p @capture 1 @type float32 @adapt 0 @di
 obj("nodeO", f"jit.gl.node {W} @name fcd_o @capture 1 @type float32 @adapt 0 @dim 640 360 @erase_color 100. 100. 100. 1. @depth_enable 1", [20, 400, 640, 22], 1, 3, ["jit_gl_texture", "", ""])
 obj("shP", "jit.gl.shader fcd_p @name fcd_sh_p @file fc_depth_points.jxs", [20, 275, 420, 22], 1, 2, ["", ""])
 obj("shO", "jit.gl.shader fcd_o @name fcd_sh_o @file fc_depth_mesh.jxs", [20, 430, 420, 22], 1, 2, ["", ""])
-obj("mesh", "jit.gl.mesh fcd_p @draw_mode points @shader fcd_sh_p @depth_enable 1 @blend_enable 0", [20, 305, 520, 22], 2, 2, ["jit_matrix", ""])
+obj("mesh", "jit.gl.mesh fcd_p @draw_mode points @point_mode user_shader @shader fcd_sh_p @depth_enable 1 @blend_enable 0", [20, 305, 520, 22], 2, 2, ["jit_matrix", ""])
 obj("camP", "jit.gl.camera fcd_p @position 0. 0. 9. @lookat 0. -1. 0.", [560, 245, 330, 22], 1, 2)
 obj("camO", "jit.gl.camera fcd_o @position 0. 0. 9. @lookat 0. -1. 0.", [560, 400, 330, 22], 1, 2)
 obj("mult", "jit.gl.multiple fcd_o @targetname duck @glparams position rotate scale", [20, 460, 470, 22], 3, 2)

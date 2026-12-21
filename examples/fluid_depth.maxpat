@@ -310,7 +310,7 @@
       "jit_matrix",
       ""
      ],
-     "text": "jit.gl.mesh fcd_p @draw_mode points @shader fcd_sh_p @depth_enable 1 @blend_enable 0"
+     "text": "jit.gl.mesh fcd_p @draw_mode points @point_mode user_shader @shader fcd_sh_p @depth_enable 1 @blend_enable 0"
     }
    },
    {
