@@ -126,7 +126,7 @@ void main(){{
 }}''')
 files["fc_depth_view.jxs"] = jxs(
     "fc_depth_view",
-    "Debug view of the combined depth: near = bright. Tint shows which source won (cyan particles, orange objects).",
+    "Debug view of the combined depth: near = bright. Tint shows which source supplied the depth (cyan particles, orange objects).",
     QUAD + ['<param name="tex0" type="int" default="0" />',
             '<param name="dnear" type="float" default="2.0" />',
             '<param name="dfar" type="float" default="14.0" />'],
@@ -142,7 +142,7 @@ void main(){{
     vec4 s = texture(tex0, jit_in.texcoord0);
     if (s.a < 0.5) {{ outColor = vec4(0.03, 0.04, 0.06, 1.0); return; }}
     float g = 1.0 - clamp((s.r - dnear) / max(dfar - dnear, 0.001), 0.0, 1.0);
-    bool obj = s.b <= s.g;
+    bool obj = s.r == s.b;
     vec3 tint = obj ? vec3(1.0, 0.65, 0.3) : vec3(0.45, 0.85, 1.0);
     outColor = vec4(tint * (0.15 + 0.85 * g), 1.0);
 }}''')
@@ -165,7 +165,7 @@ box("tog", "toggle", None, [20, 50, 24, 24], 1, 1, ["int"], parameter_enable=0)
 com("c-run", "1. click to run", [50, 52, 120, 20])
 obj("qm", "qmetro 16", [20, 85, 80, 22], 2)
 obj("lb", "loadbang", [320, 50, 60, 22])
-msg("setup", "bounds -2.5 2.5, reset, objects 400, shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., info", [320, 80, 760, 22])
+msg("setup", "backend gpu, dt 0.0166, param substeps 6, bounds -2.5 2.5, reset, objects 400, shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., info", [320, 80, 760, 22])
 obj("fc", "fluid.compute 20000 fluid_positions", [20, 160, 520, 22], 1, 6, [""] * 6)
 obj("mat", "jit.matrix 3 float32 20000 1 @name fluid_positions @thru 0", [560, 160, 330, 22], 1, 2, ["jit_matrix", ""])
 obj("prt", "print fluid", [560, 240, 80, 22])
@@ -193,7 +193,7 @@ com("c-sel", "Depth source:", [700, 570, 100, 20])
 box("sel", "umenu", None, [700, 595, 120, 22], 1, 3, ["int", "", ""], items=["particles", "objects", "combined"], parameter_enable=0)
 obj("selm", "prepend param mode", [700, 625, 120, 22])
 msg("two","2",[330, 595, 30, 22])
-msg("nf", "param dnear 2. dfar 14.", [830, 595, 140, 22])
+msg("nf", "param dnear 2., param dfar 14.", [830, 595, 140, 22])
 msg("ds", "param pointsize 0.1", [830, 625, 130, 22])
 com("c-note", "Switch the selector while running: particles only, objects only, nearest of both. Cyan = particle won, orange = object won. If the view is black see README (rectangle vs 2D sampler).", [20, 670, 900, 34])
 

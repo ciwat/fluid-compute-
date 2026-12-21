@@ -117,7 +117,7 @@
      "outlettype": [
       ""
      ],
-     "text": "bounds -2.5 2.5, reset, objects 400, shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., info"
+     "text": "backend gpu, dt 0.0166, param substeps 6, bounds -2.5 2.5, reset, objects 400, shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., info"
     }
    },
    {
@@ -606,7 +606,7 @@
      "outlettype": [
       ""
      ],
-     "text": "param dnear 2. dfar 14."
+     "text": "param dnear 2., param dfar 14."
     }
    },
    {

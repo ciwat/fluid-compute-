@@ -1,5 +1,5 @@
 <jittershader name="fc_depth_view">
-	<description>Debug view of the combined depth: near = bright. Tint shows which source won (cyan particles, orange objects).</description>
+	<description>Debug view of the combined depth: near = bright. Tint shows which source supplied the depth (cyan particles, orange objects).</description>
 	<param name="MVP" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
 	<param name="textureMatrix0" type="mat4" state="TEXTURE0_MATRIX" />
 	<param name="pos" type="vec3" state="POSITION" />
@@ -41,7 +41,7 @@ void main(){
     vec4 s = texture(tex0, jit_in.texcoord0);
     if (s.a < 0.5) { outColor = vec4(0.03, 0.04, 0.06, 1.0); return; }
     float g = 1.0 - clamp((s.r - dnear) / max(dfar - dnear, 0.001), 0.0, 1.0);
-    bool obj = s.b <= s.g;
+    bool obj = s.r == s.b;
     vec3 tint = obj ? vec3(1.0, 0.65, 0.3) : vec3(0.45, 0.85, 1.0);
     outColor = vec4(tint * (0.15 + 0.85 * g), 1.0);
 }
