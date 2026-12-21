@@ -23,6 +23,11 @@ void ParticleSystem::reset() {
     const auto side = static_cast<std::uint32_t>(
         std::ceil(std::cbrt(static_cast<double>(count))));
 
+    // The lattice starts at y = 1 when it fits under the ceiling, otherwise as high as it can
+    // while staying inside the box, so a small container never starts with particles outside it.
+    const float height = static_cast<float>(side) * spacing;
+    const float y0 = std::max(std::min(1.0f, solver_->config().bounds_max - height - 0.1f),
+                              solver_->config().bounds_min + spacing);
     std::vector<FluidParticle> particles(count);
     positions_.resize(count);
     for (std::size_t i = 0; i < count; ++i) {
@@ -31,7 +36,7 @@ void ParticleSystem::reset() {
         const auto iz = static_cast<std::uint32_t>(i / (static_cast<std::size_t>(side) * side));
         auto& p = particles[i];
         p.px = (static_cast<float>(ix) - 0.5f * static_cast<float>(side - 1)) * spacing;
-        p.py = 1.0f + static_cast<float>(iy) * spacing;
+        p.py = y0 + static_cast<float>(iy) * spacing;
         p.pz = (static_cast<float>(iz) - 0.5f * static_cast<float>(side - 1)) * spacing;
         p.vx = p.vy = p.vz = 0.0f;
         p.density = p.pressure = 0.0f;

@@ -954,6 +954,31 @@ static void test_body_api() {
           "all objects should be in group 0 and the sphere alone in group 1 (%zu, %zu)", g2[0].count(), g2[1].count());
 }
 
+// 23. A smaller container: reset must lay the lattice inside it.
+static void test_small_container() {
+    std::printf("small container\n");
+    ParticleSystem ps(20000);
+    ps.set_bounds(-2.5f, 2.5f);
+    ps.reset();
+    float lo = 1e9f, hi = -1e9f, xmax = 0.0f;
+    for (const auto& p : ps.positions()) {
+        lo = std::min(lo, p.y); hi = std::max(hi, p.y);
+        xmax = std::max({xmax, std::abs(p.x), std::abs(p.z)});
+    }
+    std::printf("  20000 particles in a 5 m box: y %.2f .. %.2f, |x|,|z| up to %.2f\n", lo, hi, xmax);
+    CHECK(lo >= -2.5f && hi <= 2.5f && xmax <= 2.5f, "lattice sticks out of the box");
+    const float before_hi = hi;
+    for (int f = 0; f < 3; ++f) ps.step(1.0f / 120.0f);
+    float top = -1e9f;
+    for (const auto& p : ps.positions()) top = std::max(top, p.y);
+    CHECK(top < before_hi + 0.1f, "particles were pushed up by the ceiling (%.2f vs %.2f)", top, before_hi);
+    // Default container: unchanged start height.
+    ParticleSystem big(2744);
+    float ymin = 1e9f;
+    for (const auto& p : big.positions()) ymin = std::min(ymin, p.y);
+    CHECK(std::abs(ymin - 1.0f) < 1e-5f, "default lattice should still start at y = 1 (%.3f)", ymin);
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -978,6 +1003,7 @@ int main() {
     test_body_buoyancy();
     test_body_determinism();
     test_body_api();
+    test_small_container();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

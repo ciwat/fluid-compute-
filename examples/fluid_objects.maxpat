@@ -109,10 +109,10 @@
      "patching_rect": [
       320,
       80,
-      640,
+      700,
       22
      ],
-     "text": "objects 1000, shapes 2, param object_shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., gridsize 64 64 64, info",
+     "text": "bounds -2.5 2.5, reset, objects 1000, shapes 2, param object_shapes 1, param viscosity 200., param object_scale 0.06, shape_offset 0 0. 0. 0., gridsize 48 48 48, info",
      "outlettype": [
       ""
      ]
@@ -220,7 +220,7 @@
       520,
       22
      ],
-     "text": "fluid.compute 40000 fluid_positions",
+     "text": "fluid.compute 20000 fluid_positions",
      "outlettype": [
       "",
       "",
@@ -258,7 +258,7 @@
       330,
       22
      ],
-     "text": "jit.matrix 3 float32 40000 1 @name fluid_positions @thru 0",
+     "text": "jit.matrix 3 float32 20000 1 @name fluid_positions @thru 0",
      "outlettype": [
       "jit_matrix",
       ""
@@ -399,7 +399,7 @@
       330,
       22
      ],
-     "text": "jit.gl.camera fluid_world @position 0. 0. 15. @lookat 0. -1. 0.",
+     "text": "jit.gl.camera fluid_world @position 0. 0. 9. @lookat 0. -1. 0.",
      "outlettype": [
       "",
       ""
@@ -695,7 +695,7 @@
       120,
       22
      ],
-     "text": "gridsize 64 64 64",
+     "text": "gridsize 48 48 48",
      "outlettype": [
       ""
      ]
@@ -717,7 +717,7 @@
       640,
       22
      ],
-     "text": "jit.gl.isosurf fluid_world @dim 64 64 64 @isolevel 0.5 @scale 10. 10. 10. @color 0.3 0.6 1. 1. @lighting_enable 1"
+     "text": "jit.gl.isosurf fluid_world @dim 48 48 48 @isolevel 0.5 @scale 5. 5. 5. @color 0.3 0.6 1. 1. @lighting_enable 1"
     }
    },
    {
@@ -730,7 +730,7 @@
       520,
       48
      ],
-     "text": "The grid covers the bounds cube (-5 to 5 by default). @scale 10 matches it to jit.gl.isosurf, which suggests that object draws about 1 unit wide, so use the bounds width (or gridrange width) as @scale. Keep the grid cells near the particle spacing: 10 / 64 = 0.16 here. gridrange LO HI covers a smaller cube. 40000 particles want the GPU backend: click backend gpu.",
+     "text": "The grid covers the bounds cube (-2.5 to 2.5 here, 5 wide). @scale 5 matches it to jit.gl.isosurf, which appears to draw about 1 unit wide, so use the bounds width as @scale. Cells are 5 / 48 = 0.10 against a particle spacing of 0.12. gridrange LO HI covers a smaller cube. 20000 particles are comfortable on the GPU backend: click backend gpu.",
      "numinlets": 1,
      "numoutlets": 0
     }
@@ -877,7 +877,7 @@
       230,
       22
      ],
-     "text": "body sphere 0.3 0. 2. 0. 0.4 1",
+     "text": "body sphere 0.3 0. 1.8 0. 0.4 1",
      "outlettype": [
       ""
      ]
@@ -895,7 +895,7 @@
       230,
       22
      ],
-     "text": "body sphere 0.3 0.8 2. 0. 3. 1",
+     "text": "body sphere 0.3 0.8 1.8 0. 3. 1",
      "outlettype": [
       ""
      ]
@@ -913,7 +913,7 @@
       260,
       22
      ],
-     "text": "body box 0.3 0.2 0.15 0. 3. 0.8 0.6 1",
+     "text": "body box 0.3 0.2 0.15 0. 1.8 0.8 0.6 1",
      "outlettype": [
       ""
      ]
