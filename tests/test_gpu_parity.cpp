@@ -286,6 +286,7 @@ static void test_particle_system_bodies_switching() {
     ParticleSystem ps(3000);
     ps.gpu_options() = g_options;
     ps.set_shape_count(2);
+    ps.set_object_count(0);  // so the instance groups hold only the bodies
     CHECK(ps.add_body_sphere(0.24f, 0.0f, 1.0f, 0.0f, 2.0f, 1), "body on the CPU");
     for (int i = 0; i < 5; ++i) ps.step(1.0f / 120.0f);
     const FluidBodyState before = ps.bodies()[0];

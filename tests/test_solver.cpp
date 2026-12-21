@@ -934,11 +934,13 @@ static void test_body_api() {
     CHECK(std::abs(groups[1].scale[3 * 10] - 0.24f) < 1e-6f && std::abs(groups[0].scale[3 * 10] - 0.3f) < 1e-6f &&
               std::abs(groups[0].scale[3 * 10 + 1] - 0.12f) < 1e-6f && std::abs(groups[0].scale[3 * 10 + 2] - 0.18f) < 1e-6f,
           "body instance scale is its radius / half extents");
+#ifndef _WIN32  // on Windows the switch succeeds; gpu_tests covers that path
     std::string why;
     const FluidBodyState kept = ps.bodies()[0];
     CHECK(!ps.set_backend(FluidBackend::GpuD3D11, &why), "D3D11 must be unavailable off Windows");
     CHECK(ps.body_count() == 2 && std::memcmp(&kept, &ps.bodies()[0], sizeof kept) == 0 && ps.positions().size() == 1000,
           "a failed backend switch must leave the bodies alone");
+#endif
     ps.clear_bodies();
     CHECK(ps.body_count() == 0 && ps.positions().size() == 1000, "clear_bodies");
     ps.add_body_sphere(0.24f, 0, 0, 0, 1.0f);
