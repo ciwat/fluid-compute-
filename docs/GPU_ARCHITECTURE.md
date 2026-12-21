@@ -7,12 +7,14 @@ verified in Max 9 before the zero-readback goal can be promised.
 
 | Brief component | Status | Where |
 | --- | --- | --- |
-| `GpuParticleState` | Partial. Position, velocity, density, pressure live in one 32-byte struct. Orientation, angular velocity, scale, shape ID and flags do not exist yet. | `FluidParticle`, `gA`/`gB` in `fluid_kernels.hlsl` |
+| `GpuParticleState` | Built. Simulation state (position, velocity, density, pressure) is a 32-byte `FluidParticle`; render state (orientation quaternion, angular velocity, scale, shape ID, flags) is a separate 48-byte `FluidRenderState` buffer, so SPH kernels only touch it for object particles. Stable particle index throughout. | `fluid_sph_solver.h`; `gA`/`gB`/`gR` in `fluid_kernels.hlsl` |
+| Rotational dynamics | Built. Object particles relax their angular velocity toward half the SPH vorticity estimate and integrate orientation with an exact axis-angle step. | `CSForce`, `fluid_update_spin` |
+| `GpuInstanceBuilder` (prototype) | Built on the CPU side of the readback: one 48-byte `FluidInstance` per particle, grouped by shape, with per-shape scale and pivot offset, output as `jit.gl.multiple` matrices. | `CSPack`, `ParticleSystem::build_instances`, wrapper outlets 1 to 3 |
 | `GpuSpatialIndex` | Built, but as a hashed linked list (atomic exchange), not sorted ranges. Physics-only. | `CSClear`/`CSBuild` |
 | `GpuSPHSolver` | Built: density, pressure, viscosity, gravity, box boundaries, CFL substeps. No rotational dynamics. | `CSDensity`/`CSForce` |
 | Opaque state interface | Built: `IFluidSolver::state()` returns a `FluidStateView` (CPU array or `ID3D11Buffer*` plus its device). The CPU backend remains the reference and diagnostic path. | `fluid_sph_solver.h` |
 | `GpuOccupancyField`, `GpuRadialField` | Not built. | |
-| Shape library, instance builder, depth passes, screen-space kernel | Not built. These are Jitter-side (patch) work. | |
+| Shape library, depth passes, screen-space kernel | Not built. These are Jitter-side (patch) work; `examples/fluid_objects.maxpat` is the starting point. | |
 
 The GPU backend currently reads positions back to the CPU each frame
 (`download_positions`, 12 bytes per particle: 120 KB at 10,000 particles).
@@ -88,10 +90,8 @@ texture, or staying on readback.
 
 ## Next implementation steps
 
-1. Extend particle state with orientation, scale and shape ID in a **separate
-   render-state buffer**, so SPH kernels keep touching only simulation data.
-2. Output position, orientation and scale matrices from the wrapper for
-   `jit.gl.multiple` (phase 1).
+1. Done: render state in a separate buffer; instance matrices for `jit.gl.multiple`.
+2. Phase 1 in Max: instanced duck mesh into an offscreen depth target via `jit.gl.node @capture 1`.
 3. Coarse occupancy field: a count per coarse cell via atomic add, on its own
    grid, independent of the physics grid (phase 5).
 4. Replace the linked-list grid with sorted cell ranges if profiling shows

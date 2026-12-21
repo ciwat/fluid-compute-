@@ -17,13 +17,25 @@ Neither the Max external nor the GPU backend has been load-tested in Max 9 or on
 fluid.compute 10000 fluid_positions
 ```
 
-Create a named output matrix with room for every particle. Either 1-D or 2-D works (2-D is filled row-major):
+Open `examples/fluid_objects.maxpat` for a working setup: a particle cloud plus 1,000 instanced objects that spin with the flow.
+
+### Outlets (left to right)
+
+| Outlet | Output |
+| --- | --- |
+| 0 | `jit_matrix NAME`: all particle positions, written into your named matrix (see below) |
+| 1 | instance positions for `jit.gl.multiple` |
+| 2 | instance rotations: 4-plane float32, angle in degrees then axis (Jitter's `rotate` format) |
+| 3 | instance scales |
+| 4 | status messages |
+
+Outlets 1 to 3 send matrices the object owns and names itself, so you do not create them. Wire them to `jit.gl.multiple ... @glparams position rotate scale` (inlets 0, 1, 2). With one shape each outlet sends `jit_matrix NAME`; with `shapes N` each sends `K jit_matrix NAME` for K = 0..N-1, so put `[route 0 1 2 ...]` after each outlet and give every shape its own `jit.gl.multiple`. An empty shape group sends a single zero-scale instance, because a Jitter matrix cannot have zero cells.
+
+For the all-particles output, create a matrix with room for every particle. Either 1-D or 2-D works (2-D is filled row-major), or send `matrix none` to switch it off:
 
 ```text
 jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 ```
-
-Connect the left outlet to `jit.gl.mesh fluid_world @draw_mode points @point_size 4`.
 
 ### Messages
 
@@ -32,13 +44,19 @@ Connect the left outlet to `jit.gl.mesh fluid_world @draw_mode points @point_siz
 | `bang` / `step` | advance one frame (`dt`), then output the matrix |
 | `init N` | resize to N particles (1 to 1,000,000) and re-lay the lattice |
 | `reset` | re-lay the lattice, zero velocities |
-| `matrix NAME` | set the output matrix (emits immediately if it already exists) |
+| `matrix NAME` / `matrix none` | set or switch off the all-particles matrix |
+| `instances 0` / `instances 1` | switch the instance outlets off or on (on by default) |
+| `objects N` | how many particles are drawn as objects, spread evenly through the particle list (default 1000) |
+| `shapes N` | number of shape groups, 1 to 64; objects are dealt round-robin into them |
+| `assignshape PARTICLE SHAPE` | move one particle to a shape group (reset by `objects`, `shapes`, `init`, `reset`) |
+| `shape_scale SHAPE X Y Z` | per-shape scale correction for the mesh |
+| `shape_offset SHAPE X Y Z` | per-shape pivot offset in mesh units; it turns with the instance |
 | `emit` | write positions to the matrix again |
 | `gravity X Y Z`, `bounds MIN MAX` | environment |
 | `dt SECONDS` | frame time, clamped to 0 to 0.02 (default 1/120) |
 | `backend cpu` / `backend gpu` | switch solver, keeping particles. `gpu` that cannot start reports the reason and stays on the current backend |
 | `param NAME VALUE` | tune the solver, see below |
-| `info` | status outlet: `backend`, `particle_count`, `substeps`, `max_speed`, `density_ratio`, `step_ms` |
+| `info` | status outlet: `backend`, `particle_count`, `objects`, `shapes`, `substeps`, `max_speed`, `density_ratio`, `step_ms` |
 
 ### `param` names
 
@@ -54,6 +72,8 @@ Connect the left outlet to `jit.gl.mesh fluid_world @draw_mode points @point_siz
 | `cfl` | 0.4 | substep limit: `dt <= cfl * h / (c + max_speed)` |
 | `substeps` | 4 | cap on substeps per frame |
 | `threads` | 0 | 0 = auto (hardware concurrency, max 16) |
+| `spin_response` | 8 | 1/s: how quickly objects pick up the flow's rotation; 0 stops spinning |
+| `object_scale` | 1 | global scale for every instance |
 
 ### GPU backend notes
 
@@ -63,6 +83,14 @@ Connect the left outlet to `jit.gl.mesh fluid_world @draw_mode points @point_siz
 - Neighbor-cell order is not deterministic on the GPU (atomic list building), so results match the CPU to rounding but are not bit-identical run to run.
 - `step_ms` on the GPU is the time from submitting a frame to having its positions back on the CPU.
 - Up to 4,000,000 particles are accepted; the Max object itself limits `init` to 1,000,000.
+
+### Object particles
+
+Object particles are ordinary fluid particles with extra render state: orientation (quaternion), angular velocity, scale, shape id and flags. That state lives in a separate buffer, so it never affects the physics, and it is reset by `init` and `reset`.
+
+- **Spin:** each object's angular velocity relaxes toward half the local flow vorticity (curl of velocity), which is how a small body carried by the flow rotates. `spin_response` sets how fast it follows; spin is capped at 50 rad/s.
+- **Instance transform:** Jitter applies position, then rotate, then scale. An instance's scale is particle scale x `object_scale` x `shape_scale`. A `shape_offset` is in mesh units, is scaled and rotated with the instance, then added to the position, so a mesh whose origin is not at its centre still pivots about the particle.
+- **Cost:** building instances reads every particle's 48-byte record each frame (about 480 KB at 10,000 particles on the GPU backend, on top of the 120 KB position readback). Send `instances 0` when you only need the particle matrix.
 
 ### Tuning `sound_speed`
 
@@ -86,9 +114,9 @@ cmake --build build-tests
 ctest --test-dir build-tests --output-on-failure
 ```
 
-`solver_tests` cover rest density of the initial lattice, grid neighbor search against brute force, 1-thread vs 4-thread bit-identical results, drop stability, NaN recovery, config handling and backend switching.
+`solver_tests` cover rest density of the initial lattice, grid neighbor search against brute force, 1-thread vs 4-thread bit-identical results, drop stability, NaN recovery, config handling, backend switching, spin sign and size against a rigidly rotating lattice, quaternion composition order, angle/axis conversion, object layout and shape groups, and shape offsets following each instance's rotation.
 
-`hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories and stats with the CPU solver (no GPU needed).
+`hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories, stats, object spin (including a change of rotation axis) and instance records with the CPU solver (no GPU needed).
 
 On Windows, `gpu_tests` runs the real D3D11 backend against the CPU solver. It uses WARP by default; pass `--hardware` to use the GPU, and set `REQUIRE_GPU=1` to make a missing device a failure instead of a skip.
 
@@ -101,7 +129,7 @@ A GitHub Actions workflow runs the portable tests on Ubuntu (also checking the g
 ## Roadmap
 
 1. Runtime test in Max 9 (load, matrix output, `jit.gl.mesh` rendering) and a run of `gpu_tests --hardware` on the target GPU.
-2. Orientation, scale and shape state for object particles, output as matrices for `jit.gl.multiple`.
+2. Phase 1 render test: an instanced duck mesh from `examples/fluid_objects.maxpat` rendered into an offscreen depth target.
 3. Keep particle buffers on the GPU for rendering. This needs a verified way to share resources with Jitter's GL context, which is the open question in `docs/GPU_ARCHITECTURE.md`.
 4. Coarse occupancy field and radial influence for rendering.
 5. Boundary particles and better free-surface handling.
