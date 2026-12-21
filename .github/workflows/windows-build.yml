@@ -28,7 +28,7 @@ jobs:
           curl -sSL -o dxc.tgz https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz
           mkdir dxc && tar xzf dxc.tgz -C dxc
           export LD_LIBRARY_PATH=$PWD/dxc/lib
-          for entry in CSClear CSBuild CSDensity CSForce CSPack; do
+          for entry in CSClear CSBuild CSDensity CSForce CSBodyIntegrate CSBodySamples CSPack; do
             echo "== $entry"
             dxc/bin/dxc -T cs_6_0 -E $entry source/fluid_kernels.hlsl -Fo /dev/null
           done
