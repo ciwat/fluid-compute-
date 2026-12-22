@@ -84,7 +84,7 @@ CBUFFER_BEGIN
     float4 gGhostPos[16];  // xyz, radius
     float4 gGhostVel[16];
     float gSeparation; uint gEmitPhase; float gPropMargin; uint gPadPhase1;
-    float4 gPhase[4];  // density ratio, viscosity, flow index, unused
+    float4 gPhase[4];  // density ratio, viscosity, flow index, share of gravity
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -403,7 +403,15 @@ KERNEL(CSForce) {
     bool mixed = (gFlags & 8u) != 0u && !isBody;
     uint phase = (gR[i].flags >> 8) & 3u;
     float vmul = 1.0f;
-    if (mixed) { pmul = 1.0f / gPhase[phase].x; vmul = pmul; }
+    if (mixed) {
+        pmul = 1.0f / gPhase[phase].x; vmul = pmul;
+        float g = gPhase[phase].w;  // share of gravity, as FluidPhase::gravity
+        ax *= g; ay *= g; az *= g;
+        if (g < 1.0f) {
+            float drag = 1.5f * (1.0f - g);
+            ax -= drag * pi.vx; ay -= drag * pi.vy; az -= drag * pi.vz;
+        }
+    }
     float curlx = 0.0f;
     float curly = 0.0f;
     float curlz = 0.0f;
@@ -514,7 +522,8 @@ KERNEL(CSForce) {
             if (fade > 0.0f) {
                 float k = pull * fade / max(d, 0.3f);
                 float turn = swirl * fade / max(d, 0.3f);
-                ax += -k * cx + turn * cz - 1.5f * fade * pi.vx;
+)HLSL"
+    R"HLSL(                ax += -k * cx + turn * cz - 1.5f * fade * pi.vx;
                 ay += -k * cy - 1.5f * fade * pi.vy;
                 az += -k * cz - turn * cx - 1.5f * fade * pi.vz;
             }
@@ -522,8 +531,7 @@ KERNEL(CSForce) {
     }
 
     pi.vx += ax * gDt; pi.vy += ay * gDt; pi.vz += az * gDt;
-)HLSL"
-    R"HLSL(    float speed = sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz);
+    float speed = sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz);
     if (speed > gVmax) {
         float s = gVmax / speed;
         pi.vx *= s; pi.vy *= s; pi.vz *= s;
@@ -631,13 +639,13 @@ KERNEL(CSBodyIntegrate) {
     float mass = asfloat(gStats[w + 13u]);
     uint first = gStats[w + 14u];
     uint count = gStats[w + 15u];
-    uint base = first - gFluidCount;      // first sample's index in gBodyData
+)HLSL"
+    R"HLSL(    uint base = first - gFluidCount;      // first sample's index in gBodyData
     uint cst = 4u * gSampleCount + 18u * b;
 
     // R from the current orientation (row-major, as mat_from_quat)
     float r00 = 1.0f - 2.0f * (qy * qy + qz * qz); float r01 = 2.0f * (qx * qy - qz * qw); float r02 = 2.0f * (qx * qz + qy * qw);
-)HLSL"
-    R"HLSL(    float r10 = 2.0f * (qx * qy + qz * qw); float r11 = 1.0f - 2.0f * (qx * qx + qz * qz); float r12 = 2.0f * (qy * qz - qx * qw);
+    float r10 = 2.0f * (qx * qy + qz * qw); float r11 = 1.0f - 2.0f * (qx * qx + qz * qz); float r12 = 2.0f * (qy * qz - qx * qw);
     float r20 = 2.0f * (qx * qz - qy * qw); float r21 = 2.0f * (qy * qz + qx * qw); float r22 = 1.0f - 2.0f * (qx * qx + qy * qy);
 
     // Force and torque from the samples' fluid accelerations, in sample order.
@@ -733,13 +741,13 @@ KERNEL(CSBodyIntegrate) {
         float depth = 0.0f; float nx = 0.0f; float ny = 1.0f; float nz = 0.0f;
         for (uint k3 = 0u; k3 < count; ++k3) {
             float lx3 = gBodyData[4u * (base + k3) + 0u];
-            float ly3 = gBodyData[4u * (base + k3) + 1u];
+)HLSL"
+    R"HLSL(            float ly3 = gBodyData[4u * (base + k3) + 1u];
             float lz3 = gBodyData[4u * (base + k3) + 2u];
             float x3 = px + r00 * lx3 + r01 * ly3 + r02 * lz3;
             float y3 = py + r10 * lx3 + r11 * ly3 + r12 * lz3;
             float z3 = pz + r20 * lx3 + r21 * ly3 + r22 * lz3;
-)HLSL"
-    R"HLSL(            for (uint s = 0u; s < gPropCount; ++s) {
+            for (uint s = 0u; s < gPropCount; ++s) {
                 uint o = 24u * s;
                 if (PropNear(o, x3, y3, z3, margin)) {
                     float d = margin - PropDistance(o, x3, y3, z3);

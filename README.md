@@ -172,6 +172,9 @@ Why the earlier render patches never showed cones: the instances were only drawn
 
 WCSPH treats the fluid as slightly compressible, which only holds if `c` is well above the fastest flow (rule of thumb: about 10x). Higher `c` means less compressibility but a smaller stable timestep, so more substeps per frame. Watch `info`: if `substeps` sits at its cap, the CFL limit is not being met and the sim may get unstable; lower `c`, lower `dt`, or raise the cap. `density_ratio` is the mean density over rest density; free-surface particles have fewer neighbors, so values below 1 for splashy or thin fluid are normal.
 
+Per-fluid gravity: `phase INDEX RATIO VISCOSITY FLOW GRAVITY` (GRAVITY -1..2, default 1; below 1 is also
+dragged, negative rises like a vapour). `phases N DEALT` makes `fill` hand out only the first DEALT of N.
+
 Static props: `prim INDEX TYPE x y z qx qy qz qw a b c thick spin(3) pivot(3) pull swirl vel(3)` places one
 of up to 96 solid shapes (sphere, box, capsule, cone, shell, torus, bowl, ellipsoid) that push fluid and
 bodies aside on both backends; `prim off` removes them all.

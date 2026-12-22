@@ -236,7 +236,7 @@ public:
                        : std::min<std::uint32_t>(static_cast<std::uint32_t>(config_.emit_phase), config_.phase_count - 1);
         for (int i = 0; i < kFluidMaxPhases; ++i) {
             const FluidPhase& ph = config_.phases[i];
-            const float row[4] = {ph.density_ratio, ph.viscosity, ph.flow_index, 0.0f};
+            const float row[4] = {ph.density_ratio, ph.viscosity, ph.flow_index, ph.gravity};
             std::memcpy(p.phase[i], row, sizeof row);
         }
         p.visc_cap = fluid_viscosity_cap(config_, sub_dt);

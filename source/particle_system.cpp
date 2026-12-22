@@ -75,9 +75,10 @@ void ParticleSystem::apply_object_layout(std::vector<FluidRenderState>& state) c
 }
 
 void ParticleSystem::deal_phases(std::vector<FluidRenderState>& state) const {
-    const std::uint32_t phases = solver_->config().phase_count;
+    std::uint32_t phases = solver_->config().phase_count;
     const std::size_t n = std::min({state.size(), positions_.size(), static_cast<std::size_t>(count_)});
     if (phases <= 1 || n == 0) return;
+    if (dealt_phases_ > 0) phases = std::min(phases, dealt_phases_);
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     for (std::size_t i = 0; i < n; ++i) {
         const float p[3] = {positions_[i].x, positions_[i].y, positions_[i].z};
@@ -117,18 +118,19 @@ void ParticleSystem::deal_phases(std::vector<FluidRenderState>& state) const {
     }
 }
 
-void ParticleSystem::set_phase_count(std::uint32_t phases) {
+void ParticleSystem::set_phase_count(std::uint32_t phases, std::uint32_t dealt) {
+    dealt_phases_ = dealt;
     auto config = solver_->config();
     config.phase_count = std::clamp<std::uint32_t>(phases, 1, kFluidMaxPhases);
     solver_->set_config(config);
     set_fill(fill_);
 }
 
-bool ParticleSystem::set_phase(std::uint32_t phase, float density_ratio, float viscosity, float flow_index) {
-    if (phase >= static_cast<std::uint32_t>(kFluidMaxPhases) || !std::isfinite(density_ratio + viscosity + flow_index))
+bool ParticleSystem::set_phase(std::uint32_t phase, float density_ratio, float viscosity, float flow_index, float gravity) {
+    if (phase >= static_cast<std::uint32_t>(kFluidMaxPhases) || !std::isfinite(density_ratio + viscosity + flow_index + gravity))
         return false;
     auto config = solver_->config();
-    config.phases[phase] = {density_ratio, viscosity, flow_index};
+    config.phases[phase] = {density_ratio, viscosity, flow_index, gravity};
     solver_->set_config(config);
     return true;
 }

@@ -1110,6 +1110,41 @@ static void test_multifluid() {
     CHECK(one.size() == 1 && one[0].count() == 600, "back to one fluid");
 }
 
+static void test_vapour_phase() {
+    std::printf("vapour phase\n");
+    ParticleSystem ps(3000);
+    ps.set_bounds(-1.6f, 1.6f);
+    ps.set_shape_count(4);
+    ps.set_object_count(3000);
+    ps.set_phase_count(4, 2);
+    ps.set_phase(3, 0.45f, 1.0f, 1.0f, -0.35f);
+    ps.reset();
+    std::vector<InstanceGroup> g;
+    ps.build_instances(g);
+    std::size_t gas = 0;
+    for (std::size_t i = 0; i < g.at(3).count(); ++i) gas += g[3].scale[3 * i] > 0.0f;
+    CHECK(gas == 0, "the fill gave the vapour phase %zu particles", gas);
+    ps.set_param("substeps", 6);
+    ps.set_param("pour_phase", 3);
+    ps.set_pour({0.0f, -0.5f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.25f);
+    for (int f = 0; f < 60; ++f) ps.step(0.02f);
+    ps.set_pour({0, 0, 0}, {0, 0, 0}, 0.0f);
+    auto height = [&] {
+        ps.build_instances(g);
+        double y = 0; std::size_t n = 0;
+        for (std::size_t i = 0; i < g[3].count(); ++i)
+            if (g[3].scale[3 * i] > 0.0f) { y += g[3].position[3 * i + 1]; ++n; }
+        return n ? y / n : -100.0;
+    };
+    for (int f = 0; f < 150; ++f) ps.step(0.02f);
+    const double up = height();
+    ps.set_phase(3, 1.2f, 1.0f, 1.0f, 1.0f);  // condense
+    for (int f = 0; f < 150; ++f) ps.step(0.02f);
+    const double down = height();
+    std::printf("  vapour height %.2f, after condensing %.2f\n", up, down);
+    CHECK(up > 0.3 && down < -0.8, "vapour should rise then fall: %.2f %.2f", up, down);
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -1139,6 +1174,7 @@ int main() {
     test_pour_and_stirrer();
     test_ghosts_and_well();
     test_multifluid();
+    test_vapour_phase();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

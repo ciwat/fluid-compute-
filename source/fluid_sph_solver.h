@@ -52,6 +52,8 @@ struct FluidPhase {
     float density_ratio = 1.0f;  // 0.25 .. 4
     float viscosity = 50.0f;
     float flow_index = 1.0f;     // power law, as FluidSPHConfig::flow_index
+    float gravity = 1.0f;        // -1 .. 2: share of gravity felt. Below 1 is also dragged, so a
+                                 // negative value behaves like a vapour that drifts upward.
 };
 
 constexpr int kFluidMaxGhosts = 16;

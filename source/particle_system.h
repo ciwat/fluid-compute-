@@ -66,8 +66,10 @@ public:
     enum class Fill { Layers, Columns, Mixed, Core, Diagonal, Slabs, Sectors, Stripes, Checker };
     // 1..4 fluids, dealt equal shares of the particles by the current fill. With more than one,
     // objects are grouped by phase (shape index = phase), so set_shape_count() at least as high.
-    void set_phase_count(std::uint32_t phases);
-    bool set_phase(std::uint32_t phase, float density_ratio, float viscosity, float flow_index);
+    // `dealt` limits how many of them the fill hands out (0 = all); the rest start empty and only
+    // gain particles from the pour stream (param pour_phase).
+    void set_phase_count(std::uint32_t phases, std::uint32_t dealt = 0);
+    bool set_phase(std::uint32_t phase, float density_ratio, float viscosity, float flow_index, float gravity = 1.0f);
     void set_fill(Fill fill);                    // re-deals the particles where they are now
 
     // ---- tools ----
@@ -154,5 +156,6 @@ private:
     void apply_object_layout(std::vector<FluidRenderState>& state) const;
     void deal_phases(std::vector<FluidRenderState>& state) const;
     Fill fill_ = Fill::Layers;
+    std::uint32_t dealt_phases_ = 0;
     std::vector<FluidVec3> positions_;
 };

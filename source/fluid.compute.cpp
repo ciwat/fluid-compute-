@@ -386,23 +386,24 @@ static void fluid_compute_shapes(t_fluid_compute* x, t_atom_long count) {
 }
 
 // phases N
-static void fluid_compute_phases(t_fluid_compute* x, t_atom_long count) {
+static void fluid_compute_phases(t_fluid_compute* x, t_atom_long count, t_atom_long dealt) {
     if (!x || !x->system) return;
-    x->system->set_phase_count(static_cast<std::uint32_t>(std::clamp<t_atom_long>(count, 1, 4)));
+    x->system->set_phase_count(static_cast<std::uint32_t>(std::clamp<t_atom_long>(count, 1, 4)),
+                               static_cast<std::uint32_t>(std::clamp<t_atom_long>(dealt, 0, 4)));
     fluid_compute_report_errors(x);
 }
 
-// phase INDEX DENSITY_RATIO VISCOSITY [FLOW_INDEX]
+// phase INDEX DENSITY_RATIO VISCOSITY [FLOW_INDEX [GRAVITY]]
 static void fluid_compute_phase(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
     if (!x || !x->system) return;
-    float v[4] = {0, 1, 50, 1};
-    bool ok = argc == 3 || argc == 4;
+    float v[5] = {0, 1, 50, 1, 1};
+    bool ok = argc >= 3 && argc <= 5;
     for (long i = 0; ok && i < argc; ++i) {
         ok = atom_gettype(argv + i) != A_SYM;
         v[i] = static_cast<float>(atom_getfloat(argv + i));
     }
-    if (!ok || v[0] < 0.0f || !x->system->set_phase(static_cast<std::uint32_t>(v[0]), v[1], v[2], v[3]))
-        object_error((t_object*)x, "fluid.compute: phase INDEX(0-3) DENSITY_RATIO VISCOSITY [FLOW_INDEX]");
+    if (!ok || v[0] < 0.0f || !x->system->set_phase(static_cast<std::uint32_t>(v[0]), v[1], v[2], v[3], v[4]))
+        object_error((t_object*)x, "fluid.compute: phase INDEX(0-3) DENSITY_RATIO VISCOSITY [FLOW_INDEX [GRAVITY]]");
 }
 
 // fill layers | columns | mixed | core | diagonal | slabs | sectors | stripes | checker
@@ -717,7 +718,7 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_instances, "instances", A_LONG, 0);
     fluid_compute_add(c, (method)fluid_compute_objects, "objects", A_LONG, 0);
     fluid_compute_add(c, (method)fluid_compute_shapes, "shapes", A_LONG, 0);
-    fluid_compute_add(c, (method)fluid_compute_phases, "phases", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_phases, "phases", A_LONG, A_DEFLONG, 0);
     fluid_compute_add(c, (method)fluid_compute_phase, "phase", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_fill, "fill", A_SYM, 0);
     fluid_compute_add(c, (method)fluid_compute_assignshape, "assignshape", A_LONG, A_LONG, 0);

@@ -31,6 +31,7 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
         ph.density_ratio = std::clamp(ph.density_ratio, 0.25f, 4.0f);
         ph.viscosity = std::clamp(ph.viscosity, 0.0f, 10000.0f);
         ph.flow_index = std::clamp(ph.flow_index, 0.1f, 4.0f);
+        ph.gravity = std::clamp(ph.gravity, -1.0f, 2.0f);
     }
     out.separation = std::clamp(c.separation, 0.0f, 2.0f);
     out.prop_count = std::min<std::uint32_t>(c.prop_count, kFluidMaxProps);

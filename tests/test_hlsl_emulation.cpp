@@ -165,7 +165,7 @@ private:
         gSeparation = cfg_.separation;
         gEmitPhase = cfg_.emit_phase < 0 ? 0xFFFFFFFFu : std::min(static_cast<uint>(cfg_.emit_phase), cfg_.phase_count - 1);
         for (int i = 0; i < kFluidMaxPhases; ++i)
-            gPhase[i] = {cfg_.phases[i].density_ratio, cfg_.phases[i].viscosity, cfg_.phases[i].flow_index, 0.0f};
+            gPhase[i] = {cfg_.phases[i].density_ratio, cfg_.phases[i].viscosity, cfg_.phases[i].flow_index, cfg_.phases[i].gravity};
         gViscCap = fluid_viscosity_cap(cfg_, dt);
         gFlowIndex = cfg_.flow_index; gShearRef = cfg_.shear_ref; gViscMin = cfg_.visc_min; gViscMax = cfg_.visc_max;
         gStirX = cfg_.stir_x; gStirZ = cfg_.stir_z; gStirR = cfg_.stir_radius; gStirVx = cfg_.stir_vx; gStirVz = cfg_.stir_vz;
@@ -600,6 +600,7 @@ static void test_multifluid_parity() {
         render[i].flags = kFluidFlagActive | (phase << kFluidPhaseShift) | (i % 3 ? 0u : static_cast<std::uint32_t>(kFluidFlagObject));
         render[i].shape = phase;
     }
+    cfg.phases[2].gravity = -0.35f;
     auto cpu = make_cpu_fluid_solver(cfg);
     cpu->set_particles(init);
     cpu->set_render_state(render);

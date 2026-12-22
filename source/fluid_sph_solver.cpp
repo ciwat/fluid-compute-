@@ -335,6 +335,14 @@ private:
                 const float pmul = mixed ? 1.0f / config_.phases[phase].density_ratio
                     : is_object ? 1.0f / std::clamp(rs.density_ratio, kFluidMinDensityRatio, kFluidMaxDensityRatio) : 1.0f;
                 const float vmul = mixed ? pmul : 1.0f;
+                if (mixed) {
+                    const float g = config_.phases[phase].gravity;
+                    ax *= g; ay *= g; az *= g;
+                    if (g < 1.0f) {  // the less a fluid weighs, the more the still air drags it
+                        const float drag = 1.5f * (1.0f - g);
+                        ax -= drag * pi.vx; ay -= drag * pi.vy; az -= drag * pi.vz;
+                    }
+                }
                 float curl_x = 0.0f, curl_y = 0.0f, curl_z = 0.0f;
                 const float rhoi = std::max(pi.density, 1.0e-6f);
                 const float pi_term = pi.pressure / (rhoi * rhoi);

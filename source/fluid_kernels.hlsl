@@ -81,7 +81,7 @@ CBUFFER_BEGIN
     float4 gGhostPos[16];  // xyz, radius
     float4 gGhostVel[16];
     float gSeparation; uint gEmitPhase; float gPropMargin; uint gPadPhase1;
-    float4 gPhase[4];  // density ratio, viscosity, flow index, unused
+    float4 gPhase[4];  // density ratio, viscosity, flow index, share of gravity
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -397,7 +397,15 @@ KERNEL(CSForce) {
     bool mixed = (gFlags & 8u) != 0u && !isBody;
     uint phase = (gR[i].flags >> 8) & 3u;
     float vmul = 1.0f;
-    if (mixed) { pmul = 1.0f / gPhase[phase].x; vmul = pmul; }
+    if (mixed) {
+        pmul = 1.0f / gPhase[phase].x; vmul = pmul;
+        float g = gPhase[phase].w;  // share of gravity, as FluidPhase::gravity
+        ax *= g; ay *= g; az *= g;
+        if (g < 1.0f) {
+            float drag = 1.5f * (1.0f - g);
+            ax -= drag * pi.vx; ay -= drag * pi.vy; az -= drag * pi.vz;
+        }
+    }
     float curlx = 0.0f;
     float curly = 0.0f;
     float curlz = 0.0f;
