@@ -153,7 +153,7 @@ for k in range(3):
     msg(f"ps{k}", "param pointsize 0.2", 970, y + 56, 130)
     obj(f"bh{k}", SL.format(f="fc_ssf_blur_h.jxs", i=1), 20, y + 84, 460, 1, 2)
     obj(f"bv{k}", SL.format(f="fc_ssf_blur_v.jxs", i=1), 500, y + 84, 460, 1, 2)
-    wire(f"x0{k}", 0, f"meshP{k}", 0); wire(f"x0{k}", 0, f"meshT{k}", 0)
+    wire("r0", k, f"meshP{k}", 0); wire("r0", k, f"meshT{k}", 0)   # needs the whole "jit_matrix NAME" message
     wire(f"nodeD{k}", 0, f"bh{k}", 0); wire(f"bh{k}", 0, f"bv{k}", 0); wire(f"bv{k}", 0, "shade", k)
     wire(f"ch{k}", 0, f"shT{k}", 0); wire(f"ps{k}", 0, f"shP{k}", 0)
     wire("anyP", 0, f"nodeD{k}", 0)

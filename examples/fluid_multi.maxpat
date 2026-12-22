@@ -8132,7 +8132,7 @@
       {
         "patchline": {
           "source": [
-            "x00",
+            "r0",
             0
           ],
           "destination": [
@@ -8144,7 +8144,7 @@
       {
         "patchline": {
           "source": [
-            "x00",
+            "r0",
             0
           ],
           "destination": [
@@ -8228,8 +8228,8 @@
       {
         "patchline": {
           "source": [
-            "x01",
-            0
+            "r0",
+            1
           ],
           "destination": [
             "meshP1",
@@ -8240,8 +8240,8 @@
       {
         "patchline": {
           "source": [
-            "x01",
-            0
+            "r0",
+            1
           ],
           "destination": [
             "meshT1",
@@ -8324,8 +8324,8 @@
       {
         "patchline": {
           "source": [
-            "x02",
-            0
+            "r0",
+            2
           ],
           "destination": [
             "meshP2",
@@ -8336,8 +8336,8 @@
       {
         "patchline": {
           "source": [
-            "x02",
-            0
+            "r0",
+            2
           ],
           "destination": [
             "meshT2",
