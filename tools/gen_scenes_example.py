@@ -40,64 +40,6 @@ for b in g.boxes:
         bx["outlettype"] = ["jit_matrix", ""]
     elif bx["id"] == "c-cam":
         bx["text"] = "All four cameras (three captures + the visible world) share one pose and the default 45 degree lens."
-# --- model shaders: blend tint -> texture, and droplet -> original shape -------------------------
-# Both assume the model is centred and spans about -1..1 (jit.gl.model @normalize 1).
-MORPH = '''uniform float shapemix;    // 0: every vertex on a sphere (a droplet), 1: the model's own shape
-vec3 morph(vec3 p){
-    float len = length(p);
-    return (len > 1.0e-5) ? mix(p * (0.75 / len), p, shapemix) : p;
-}'''
-SHAPEMIX = '<param name="shapemix" type="float" default="1.0" />'
-model_shaders = {}
-model_shaders["fc_model_depth.jxs"] = g.jxs(
-    "fc_model_depth", "Object depth for instanced models, with the same droplet/shape blend as fc_model_look.",
-    g.MV + [SHAPEMIX], ["MV", "MVP", "pos", "shapemix"], [],
-    '''#version 330 core
-in vec3 pos;
-uniform mat4 MV;
-uniform mat4 MVP;
-''' + MORPH + '''
-out jit_PerVertex { smooth float vdepth; } jit_out;
-void main(){
-    vec3 p = morph(pos);
-    jit_out.vdepth = max(-(MV * vec4(p, 1.0)).z, 0.0);
-    gl_Position = MVP * vec4(p, 1.0);
-}''', g.DEPTH_FP % "")
-model_shaders["fc_model_look.jxs"] = g.jxs(
-    "fc_model_look", "Instanced models: texmix blends the flat tint into the model texture, shapemix a droplet into the model shape.",
-    g.MV + ['<param name="textureMatrix0" type="mat4" state="TEXTURE0_MATRIX" />',
-            '<param name="normal" type="vec3" state="NORMAL" />', '<param name="uv" type="vec2" state="TEXCOORD" />',
-            SHAPEMIX, '<param name="texmix" type="float" default="0.0" />',
-            '<param name="tint" type="vec3" default="1.0 0.82 0.1" />', '<param name="tex0" type="int" default="0" />'],
-    ["MV", "MVP", "textureMatrix0", "pos", "normal", "uv", "shapemix"], ["texmix", "tint", "tex0"],
-    '''#version 330 core
-in vec3 pos;
-in vec3 normal;
-in vec2 uv;
-uniform mat4 MV;
-uniform mat4 MVP;
-uniform mat4 textureMatrix0;
-''' + MORPH + '''
-out jit_PerVertex { smooth vec3 n; smooth vec2 texcoord0; } jit_out;
-void main(){
-    vec3 p = morph(pos);
-    vec3 round_n = (length(pos) > 1.0e-5) ? normalize(pos) : normal;
-    jit_out.n = mat3(MV) * normalize(mix(round_n, normal, shapemix) + vec3(1.0e-6));
-    jit_out.texcoord0 = vec2(textureMatrix0 * vec4(uv, 0.0, 1.0));
-    gl_Position = MVP * vec4(p, 1.0);
-}''',
-    '''#version 330 core
-in jit_PerVertex { smooth vec3 n; smooth vec2 texcoord0; } jit_in;
-layout (location = 0) out vec4 outColor;
-uniform sampler2D tex0;    // the model texture (not a rectangle texture)
-uniform float texmix;      // 0: flat tint, 1: texture
-uniform vec3 tint;
-void main(){
-    vec3 base = mix(tint, texture(tex0, jit_in.texcoord0).rgb, texmix);
-    float light = 0.3 + 0.7 * max(dot(normalize(jit_in.n), normalize(vec3(0.4, 0.7, 0.6))), 0.0);
-    outColor = vec4(base * light, 1.0);
-}''')
-
 # the cone gridshape is gone; instance outlets now go through [route 0 1 2]
 drop = {("fc", 1, "mult", 0), ("fc", 2, "mult", 1), ("fc", 3, "mult", 2)}
 g.lines[:] = [l for l in g.lines if (l["patchline"]["source"][0], l["patchline"]["source"][1],
@@ -121,7 +63,7 @@ MULT = "jit.gl.multiple {ctx} @targetname {t} @glparams position rotate scale"
 Y += 30
 # group 0: ducks
 obj("duckM", MULT.format(ctx=W, t="duck_vis"), [20, Y, 430, 22], 3, 2)
-obj("duckV", f"jit.gl.model {W} @name duck_vis @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", [460, Y, 470, 22], 1, 2, ["jit_matrix", ""])
+obj("duckV", f"jit.gl.model {W} @name duck_vis @automatic 0 @lighting_enable 1", [460, Y, 470, 22], 1, 2, ["jit_matrix", ""])
 msg("duckR", f"read {DUCK}", [940, Y, 90, 22])
 obj("coneV", f"jit.gl.gridshape {W} @name cone_vis @shape cone @dim 16 16 @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", [1130, Y, 340, 22], 1, 2, ["jit_matrix", ""])
 msg("depthR", f"read {DUCK}", [1035, Y, 90, 22])   # loads the depth copy of the duck
@@ -162,71 +104,33 @@ com("c-wf", "Wireframes ignore depth by default (always visible); depth_enable 1
 for m in ("bsM", "bbM", "bsV", "bbV"):
     wire("wfx", 0, m, 0); wire("wfx0", 0, m, 0)
 
-# --- model look: mix the model's own texture and shape back in -----------------------------------
+# --- fluid particles drawn as the model (as fluid_objects does) --------------------------------
+# No custom shader here: jit.gl.multiple on glcore instances on the GPU and ignores ordinary shaders.
 Y += 36
-com("c-mlook", "Model look (off until [new model look] is clicked; reopen the patch to turn it off). texture: 0 flat tint, 1 the model's image (load it with [texture image]). "
-    "shape: 0 droplet, 1 the model. [load model] swaps in your own file.", [20, Y, 900, 20])
+com("c-pm", "Particle models: draw fluid particles as the model. The buttons hide the surface layers; "
+    "their toggles below bring them back.", [20, Y, 900, 20])
 Y += 25
-obj("shLook", f"jit.gl.shader {W} @name fcs_sh_look @file fc_model_look.jxs", [20, Y, 400, 22], 1, 2, ["", ""])
-obj("shMD", "jit.gl.shader fcs_o @name fcs_sh_md @file fc_model_depth.jxs", [430, Y, 370, 22], 1, 2, ["", ""])
-obj("mtex", f"jit.gl.texture {W} @name fcs_model_tex @rectangle 0", [810, Y, 330, 22], 1, 2, ["jit_gl_texture", ""])
-Y += 30
-com("c-tm", "texture", [20, Y, 55, 20])
-box("tm", "flonum", None, [80, Y, 50, 22], 1, 2, ["", "bang"], minimum=0.0, maximum=1.0)
-obj("tmP", "prepend param texmix", [135, Y, 130, 22])
-com("c-sm", "shape", [275, Y, 45, 20])
-box("sm", "flonum", None, [325, Y, 50, 22], 1, 2, ["", "bang"], minimum=0.0, maximum=1.0)
-obj("smP", "prepend param shapemix", [380, Y, 150, 22])
-msg("sm1", "1.", [535, Y, 30, 22])
-msg("imgB", "bang", [580, Y, 40, 22]); com("c-img", "texture image", [625, Y, 90, 20])
-obj("imgD", "opendialog", [720, Y, 75, 22], 1, 2, ["", "bang"])
-obj("imgR", "prepend read", [800, Y, 85, 22])
-msg("imgA", "texture fcs_model_tex", [895, Y, 140, 22])
-msg("mdlB", "bang", [1050, Y, 40, 22]); com("c-mdl", "load model", [1095, Y, 75, 20])
-obj("mdlD", "opendialog", [1175, Y, 75, 22], 1, 2, ["", "bang"])
-obj("mdlR", "prepend read", [1255, Y, 85, 22])
-wire("tm", 0, "tmP", 0); wire("tmP", 0, "shLook", 0)
-wire("sm", 0, "smP", 0); wire("smP", 0, "shLook", 0); wire("smP", 0, "shMD", 0)
-wire("lb", 0, "sm1", 0); wire("sm1", 0, "sm", 0)
-wire("imgB", 0, "imgD", 0); wire("imgR", 0, "mtex", 0)
-wire("imgA", 0, "duckV", 0); wire("imgA", 0, "duckM", 0)
-obj("imgT", "t b s", [1350, Y, 45, 22], 1, 2, ["bang", ""])
-wire("imgD", 0, "imgT", 0); wire("imgT", 1, "imgR", 0); wire("imgT", 0, "imgA", 0)
-wire("mdlB", 0, "mdlD", 0); wire("mdlD", 0, "mdlR", 0); wire("mdlR", 0, "duckV", 0); wire("mdlR", 0, "shape", 0)
-
-msg("lookOn", "bang", [1420, Y - 30, 40, 22])
-com("c-on", "new model look", [1465, Y - 30, 100, 20])
-obj("lookT", "t b b", [1420, Y, 45, 22], 1, 2, ["bang", "bang"])
-msg("lookV", "shader fcs_sh_look", [1475, Y, 130, 22])
-msg("lookD", "shader fcs_sh_md", [1615, Y, 130, 22])
-wire("lookOn", 0, "lookT", 0); wire("lookT", 0, "lookV", 0); wire("lookT", 1, "lookD", 0)
-for m in ("duckM", "duckV"):
-    wire("lookV", 0, m, 0)
-for m in ("mult", "shape"):
-    wire("lookD", 0, m, 0)
-
-# --- model check: see the models on their own, and choose how many particles use one -------------
-Y += 36
-com("c-chk", "Check the models: [models only] hides the fluid and enlarges them. The buttons to the right set how many "
-    "particles are drawn as the model; the rest are fluid.", [20, Y, 900, 20])
-Y += 25
-msg("only", "models only", [20, Y, 90, 22])
-msg("back", "fluid back", [120, Y, 80, 22])
-obj("onlyT", "t b b b", [20, Y + 30, 60, 22], 1, 3, ["bang"] * 3)
-obj("backT", "t b b b", [120, Y + 30, 60, 22], 1, 3, ["bang"] * 3)
-msg("big", "param object_scale 0.5", [210, Y + 30, 150, 22])
-msg("small", "param object_scale 0.18", [370, Y + 30, 160, 22])
-msg("off0", "0", [540, Y + 30, 24, 22])
-msg("on1", "1", [570, Y + 30, 24, 22])
-wire("only", 0, "onlyT", 0); wire("onlyT", 0, "off0", 0); wire("onlyT", 2, "big", 0)
-wire("back", 0, "backT", 0); wire("backT", 0, "on1", 0); wire("backT", 2, "small", 0)
-wire("big", 0, "fc", 0); wire("small", 0, "fc", 0)
+PM = (("models: 1000", 1000, 0.1), ("models: 4000", 4000, 0.08), ("models: all 20000", 20000, 0.06))
+for i, (label, n, size) in enumerate(PM):
+    x = 20 + 150 * i
+    msg(f"pm{i}", label.replace(":", ""), [x, Y, 140, 22])
+    obj(f"pm{i}t", "t b b", [x, Y + 30, 45, 22], 1, 2, ["bang", "bang"])
+    msg(f"pm{i}m", f"objects {n}, param object_scale {size}, param object_density 1.", [500, Y + 28 * i, 420, 22])
+    wire(f"pm{i}", 0, f"pm{i}t", 0); wire(f"pm{i}t", 1, f"pm{i}m", 0); wire(f"pm{i}m", 0, "fc", 0)
+    wire(f"pm{i}t", 0, "off0", 0)
+msg("off0", "0", [240, Y + 60, 24, 22])
+msg("back", "fluid back", [20, Y + 60, 90, 22])
+obj("backT", "t b b", [130, Y + 60, 45, 22], 1, 2, ["bang", "bang"])
+msg("small", "objects 40, param object_scale 0.18, param object_density 0.5", [940, Y, 420, 22])
+msg("on1", "1", [280, Y + 60, 24, 22])
+wire("back", 0, "backT", 0); wire("backT", 1, "small", 0); wire("small", 0, "fc", 0); wire("backT", 0, "on1", 0)
 for m in ("off0", "on1"):
     wire(m, 0, "isoT", 0); wire(m, 0, "vpT", 0)
-for i, (n, size, w) in enumerate(((40, 0.18, 0), (400, 0.12, 1), (2000, 0.08, 2))):
-    msg(f"cnt{i}", f"objects {n}, param object_scale {size}", [240 + 250 * i, Y, 240, 22])
-    wire(f"cnt{i}", 0, "fc", 0)
-Y += 34
+msg("own", "material_mode 1", [940, Y + 30, 120, 22])
+msg("flat", "material_mode 0, color 1. 0.85 0.15 1.", [1070, Y + 30, 290, 22])
+com("c-own", "model's own colors / flat yellow", [940, Y + 58, 250, 20])
+wire("own", 0, "duckV", 0); wire("flat", 0, "duckV", 0)
+Y += 90
 
 # --- isosurface + SSF overlay --------------------------------------------------------------
 Y += 36
@@ -319,8 +223,6 @@ if __name__ == "__main__":
     explicit_multiple(pat["patcher"])
     quiet_status(pat["patcher"])
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for name, text in model_shaders.items():
-        open(os.path.join(root, "examples", "shaders", name), "w", newline="\n").write(text)
     with open(os.path.join(root, "examples", "fluid_scene_tester.maxpat"), "w") as f:
         json.dump(pat, f, indent=1); f.write("\n")
     print("wrote fluid_scene_tester.maxpat", len(g.boxes), "boxes")

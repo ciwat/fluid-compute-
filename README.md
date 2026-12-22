@@ -252,9 +252,9 @@ Rigid bodies ignore both. For weightlessness use `tilt 0. 0. 0.001` (a magnitude
 `examples/fluid_ideas.maxpat` collects scenes built on these. The solver caps `dt` at 0.02; the example
 scenes use `dt 0.02` with 3 substeps (more for paint and oobleck).
 
-## Model look (scene tester, play and ideas patches)
+## Particle models (scene tester, play and ideas patches)
 
-Click `new model look` to draw instanced models with `fc_model_look.jxs` (off by default; reopen the patch to turn it off). `texture` 0 to 1 blends the flat tint into the image
-loaded with `[texture image]`; `shape` 0 to 1 morphs a round droplet into the model. `fc_model_depth.jxs`
-applies the same shape blend in the depth pass so the screen-space layer lines up. `[load model]` swaps in
-another model file.
+`models 1000 / 4000 / all 20000` draw that many fluid particles as the loaded model and hide the surface
+layers; `fluid back` returns to 40 floating models. `material_mode 1` shows the model's own colors,
+`material_mode 0` a flat tint. A custom shader on these needs Jitter's instanced-shader format, which is
+not used here.
