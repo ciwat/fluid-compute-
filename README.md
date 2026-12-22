@@ -254,7 +254,7 @@ scenes use `dt 0.02` with 3 substeps (more for paint and oobleck).
 
 ## Model look (scene tester, play and ideas patches)
 
-Instanced models are drawn with `fc_model_look.jxs`. `texture` 0 to 1 blends the flat tint into the image
+Click `new model look` to draw instanced models with `fc_model_look.jxs` (off by default; reopen the patch to turn it off). `texture` 0 to 1 blends the flat tint into the image
 loaded with `[texture image]`; `shape` 0 to 1 morphs a round droplet into the model. `fc_model_depth.jxs`
 applies the same shape blend in the depth pass so the screen-space layer lines up. `[load model]` swaps in
 another model file.

@@ -34,9 +34,9 @@ for b in g.boxes:
     elif bx["id"] == "setup":
         bx["text"] = SETUP
     elif bx["id"] == "mult":      # object depth: ducks, with the depth shader on the multiple itself
-        bx["text"] = "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_md"
+        bx["text"] = "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
     elif bx["id"] == "shape":
-        bx["text"] = "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_md"
+        bx["text"] = "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_o"
         bx["outlettype"] = ["jit_matrix", ""]
     elif bx["id"] == "c-cam":
         bx["text"] = "All four cameras (three captures + the visible world) share one pose and the default 45 degree lens."
@@ -120,8 +120,8 @@ wire("fc", 1, "rpos", 0); wire("fc", 2, "rrot", 0); wire("fc", 3, "rscl", 0)
 MULT = "jit.gl.multiple {ctx} @targetname {t} @glparams position rotate scale"
 Y += 30
 # group 0: ducks
-obj("duckM", MULT.format(ctx=W, t="duck_vis") + " @shader fcs_sh_look", [20, Y, 430, 22], 3, 2)
-obj("duckV", f"jit.gl.model {W} @name duck_vis @automatic 0 @shader fcs_sh_look", [460, Y, 470, 22], 1, 2, ["jit_matrix", ""])
+obj("duckM", MULT.format(ctx=W, t="duck_vis"), [20, Y, 430, 22], 3, 2)
+obj("duckV", f"jit.gl.model {W} @name duck_vis @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", [460, Y, 470, 22], 1, 2, ["jit_matrix", ""])
 msg("duckR", f"read {DUCK}", [940, Y, 90, 22])
 obj("coneV", f"jit.gl.gridshape {W} @name cone_vis @shape cone @dim 16 16 @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", [1130, Y, 340, 22], 1, 2, ["jit_matrix", ""])
 msg("depthR", f"read {DUCK}", [1035, Y, 90, 22])   # loads the depth copy of the duck
@@ -164,7 +164,7 @@ for m in ("bsM", "bbM", "bsV", "bbV"):
 
 # --- model look: mix the model's own texture and shape back in -----------------------------------
 Y += 36
-com("c-mlook", "Model look. texture: 0 flat tint, 1 the model's image (load it with [texture image]). "
+com("c-mlook", "Model look (off until [new model look] is clicked; reopen the patch to turn it off). texture: 0 flat tint, 1 the model's image (load it with [texture image]). "
     "shape: 0 droplet, 1 the model. [load model] swaps in your own file.", [20, Y, 900, 20])
 Y += 25
 obj("shLook", f"jit.gl.shader {W} @name fcs_sh_look @file fc_model_look.jxs", [20, Y, 400, 22], 1, 2, ["", ""])
@@ -193,6 +193,17 @@ wire("imgA", 0, "duckV", 0); wire("imgA", 0, "duckM", 0)
 obj("imgT", "t b s", [1350, Y, 45, 22], 1, 2, ["bang", ""])
 wire("imgD", 0, "imgT", 0); wire("imgT", 1, "imgR", 0); wire("imgT", 0, "imgA", 0)
 wire("mdlB", 0, "mdlD", 0); wire("mdlD", 0, "mdlR", 0); wire("mdlR", 0, "duckV", 0); wire("mdlR", 0, "shape", 0)
+
+msg("lookOn", "bang", [1350, Y - 30, 40, 22])
+com("c-on", "new model look", [1395, Y - 30, 100, 20])
+obj("lookT", "t b b", [1350, Y, 45, 22], 1, 2, ["bang", "bang"])
+msg("lookV", "shader fcs_sh_look", [1400, Y, 130, 22])
+msg("lookD", "shader fcs_sh_md", [1540, Y, 130, 22])
+wire("lookOn", 0, "lookT", 0); wire("lookT", 0, "lookV", 0); wire("lookT", 1, "lookD", 0)
+for m in ("duckM", "duckV"):
+    wire("lookV", 0, m, 0)
+for m in ("mult", "shape"):
+    wire("lookD", 0, m, 0)
 
 # --- model check: see the models on their own, and choose how many particles use one -------------
 Y += 36

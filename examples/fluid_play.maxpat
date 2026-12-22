@@ -349,7 +349,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_md"
+     "text": "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
     }
    },
    {
@@ -368,7 +368,7 @@
       "jit_matrix",
       ""
      ],
-     "text": "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_md"
+     "text": "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_o"
     }
    },
    {
@@ -1033,7 +1033,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_world @targetname duck_vis @glparams position rotate scale @shader fcs_sh_look"
+     "text": "jit.gl.multiple fcs_world @targetname duck_vis @glparams position rotate scale"
     }
    },
    {
@@ -1052,7 +1052,7 @@
       "jit_matrix",
       ""
      ],
-     "text": "jit.gl.model fcs_world @name duck_vis @automatic 0 @shader fcs_sh_look"
+     "text": "jit.gl.model fcs_world @name duck_vis @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1."
     }
    },
    {
@@ -1379,7 +1379,7 @@
       20
      ],
      "outlettype": [],
-     "text": "Model look. texture: 0 flat tint, 1 the model's image (load it with [texture image]). shape: 0 droplet, 1 the model. [load model] swaps in your own file."
+     "text": "Model look (off until [new model look] is clicked; reopen the patch to turn it off). texture: 0 flat tint, 1 the model's image (load it with [texture image]). shape: 0 droplet, 1 the model. [load model] swaps in your own file."
     }
    },
    {
@@ -1742,6 +1742,95 @@
       ""
      ],
      "text": "t b s"
+    }
+   },
+   {
+    "box": {
+     "id": "lookOn",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1350,
+      1107,
+      40,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "bang"
+    }
+   },
+   {
+    "box": {
+     "id": "c-on",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      1395,
+      1107,
+      100,
+      20
+     ],
+     "outlettype": [],
+     "text": "new model look"
+    }
+   },
+   {
+    "box": {
+     "id": "lookT",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "patching_rect": [
+      1350,
+      1137,
+      45,
+      22
+     ],
+     "outlettype": [
+      "bang",
+      "bang"
+     ],
+     "text": "t b b"
+    }
+   },
+   {
+    "box": {
+     "id": "lookV",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1400,
+      1137,
+      130,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "shader fcs_sh_look"
+    }
+   },
+   {
+    "box": {
+     "id": "lookD",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      1540,
+      1137,
+      130,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "shader fcs_sh_md"
     }
    },
    {
@@ -4745,7 +4834,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       20,
       100,
       22
@@ -4764,7 +4853,7 @@
      "maxclass": "newobj",
      "text": "prepend position_matrix",
      "patching_rect": [
-      1610,
+      1810,
       20,
       140,
       22
@@ -4782,7 +4871,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       46,
       100,
       22
@@ -4801,7 +4890,7 @@
      "maxclass": "newobj",
      "text": "prepend position_matrix",
      "patching_rect": [
-      1610,
+      1810,
       46,
       140,
       22
@@ -4819,7 +4908,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       72,
       100,
       22
@@ -4838,7 +4927,7 @@
      "maxclass": "newobj",
      "text": "prepend position_matrix",
      "patching_rect": [
-      1610,
+      1810,
       72,
       140,
       22
@@ -4856,7 +4945,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       98,
       100,
       22
@@ -4875,7 +4964,7 @@
      "maxclass": "newobj",
      "text": "prepend rotate_matrix",
      "patching_rect": [
-      1610,
+      1810,
       98,
       140,
       22
@@ -4893,7 +4982,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       124,
       100,
       22
@@ -4912,7 +5001,7 @@
      "maxclass": "newobj",
      "text": "prepend rotate_matrix",
      "patching_rect": [
-      1610,
+      1810,
       124,
       140,
       22
@@ -4930,7 +5019,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       150,
       100,
       22
@@ -4949,7 +5038,7 @@
      "maxclass": "newobj",
      "text": "prepend rotate_matrix",
      "patching_rect": [
-      1610,
+      1810,
       150,
       140,
       22
@@ -4967,7 +5056,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       176,
       100,
       22
@@ -4986,7 +5075,7 @@
      "maxclass": "newobj",
      "text": "prepend scale_matrix",
      "patching_rect": [
-      1610,
+      1810,
       176,
       140,
       22
@@ -5004,7 +5093,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       202,
       100,
       22
@@ -5023,7 +5112,7 @@
      "maxclass": "newobj",
      "text": "prepend scale_matrix",
      "patching_rect": [
-      1610,
+      1810,
       202,
       140,
       22
@@ -5041,7 +5130,7 @@
      "maxclass": "newobj",
      "text": "route jit_matrix",
      "patching_rect": [
-      1500,
+      1700,
       228,
       100,
       22
@@ -5060,7 +5149,7 @@
      "maxclass": "newobj",
      "text": "prepend scale_matrix",
      "patching_rect": [
-      1610,
+      1810,
       228,
       140,
       22
@@ -5078,7 +5167,7 @@
      "maxclass": "newobj",
      "text": "route emitted",
      "patching_rect": [
-      2060,
+      2260,
       20,
       90,
       22
@@ -5889,6 +5978,90 @@
     "patchline": {
      "source": [
       "mdlR",
+      0
+     ],
+     "destination": [
+      "shape",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lookOn",
+      0
+     ],
+     "destination": [
+      "lookT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lookT",
+      0
+     ],
+     "destination": [
+      "lookV",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lookT",
+      1
+     ],
+     "destination": [
+      "lookD",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lookV",
+      0
+     ],
+     "destination": [
+      "duckM",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lookV",
+      0
+     ],
+     "destination": [
+      "duckV",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lookD",
+      0
+     ],
+     "destination": [
+      "mult",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "lookD",
       0
      ],
      "destination": [
