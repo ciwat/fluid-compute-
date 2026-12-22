@@ -302,4 +302,14 @@ patch, `fc_builder.js`, `fc_director.js`, `fc_compounds.json`, the shaders and `
   `delete` removes the saved scene you last recalled.
 
 Compounds are listed in `docs/COMPOUNDS.md`. Regenerate with `tools/gen_compounds.py`, then
-`tools/gen_builder_example.py`. Timed events within a scene are not supported yet.
+`tools/gen_builder_example.py`.
+
+**Timeline.** Choose a time, a change (pour, agitator, force, gravity, bodies, camera, isosurface,
+re-deal, or a fluid's compound or look) and `add`; `add now` uses the current clock. With `record`
+on, panel choices are written as events instead of changing the scene. `loop every` restarts the
+scene after that many seconds (0 = never). A restart puts everything back to the scene as set up.
+`roll timeline` makes a 40 second sequence. Five built-in scenes come with one.
+
+**Camera.** Distance, height, angle, spin, aim height, lens and shake, or drag in the pad.
+`glide s` is how long a change of view takes. The preset menu includes moving shots (dolly in,
+pull back, crane up, vertigo). `this view` in the timeline stores the camera as it is now.

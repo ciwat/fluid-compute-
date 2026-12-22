@@ -44,7 +44,9 @@ B.update({b["box"]["id"]: b["box"] for b in m.boxes})
 DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "m", "g", "d") for k in range(3)]
          + ["isoT", "isoA", "isoL", "isoR", "isoGn", "isoB", "blendm", "isoD", "isoW"]
          + [f"{p}{k}" for p in ("mC", "mL", "mM") for k in range(3)]
-         + ["mFill", "mSize", "mAg", "mFo", "mGr", "mPo", "mBo", "mCam", "mIso", "mN", "mScene"])
+         + ["mFill", "mSize", "mAg", "mFo", "mGr", "mPo", "mBo", "mCam", "mIso", "mN", "mScene"]
+         + ["mWhat", "mVal", "mEv", "eAt", "eLoop", "eOn", "eRec", "eClk"]
+         + ["cdist", "chgt", "cang", "cspin", "caim", "clens", "cshake", "cglide"])
 obj("js", "js fc_builder.js", 20, 760, 130, 1, 1)
 obj("rt", "route " + " ".join(DESTS), 20, 800, 1800, 1, len(DESTS) + 1)
 wire("js", 0, "rt", 0)
@@ -154,9 +156,54 @@ label("h-hd", "HAND (drag in the pad)", 1190, 48, 170)
 show("pad", 1190, 70, 140, 140); label("h-lift", "lift", 1190, 218, 30); show("lf", 1225, 217, 55)
 show("tl0", 1190, 245, 70)
 
+# --- panel: camera controls ---------------------------------------------------------------------------
+def number(i, key, title, x, y, w=68):
+    label(f"h-{i}", title, x, y, w)
+    num(i, 0, 0); new(i, x, y + 20, w - 6)
+    wire("rt", DESTS.index(i), i, 0)
+    if key:
+        feed(i, key)
+
+
+def switch(i, title, x, y):
+    box(i, "toggle", None, [0, 0, 22, 22], 1, 1, ["int"], parameter_enable=0); new(i, x, y, 22, 22)
+    label(f"h-{i}", title, x + 25, y + 2, 64)
+    wire("rt", DESTS.index(i), i, 0); feed(i, i)
+
+
+def event_button(text, cmd, x, y, w):
+    b = nid("tb"); box(b, "textbutton", text, [0, 0, w, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, x, y, w)
+    i = nid("tm"); msg(i, f"event {cmd}", x, 760, 90)
+    wire(b, 0, i, 0); wire(i, 0, "js", 0)
+
+
+label("h-cm", "CAMERA", 10, 424, 80)
+for j, (i_, title) in enumerate((("cdist", "distance"), ("chgt", "height"), ("cang", "angle"), ("cspin", "spin"))):
+    number(i_, i_, title, 10 + 74 * j, 444)
+for j, (i_, title) in enumerate((("caim", "aim height"), ("clens", "lens"), ("cshake", "shake"), ("cglide", "glide s"))):
+    number(i_, i_, title, 10 + 74 * j, 488)
+box("cpad", "pictslider", None, [0, 0, 82, 82], 2, 2, ["int", "int"]); new("cpad", 312, 446, 82, 82)
+label("h-cpad", "drag to look", 312, 424, 90)
+obj("cpk", "pak 0 0", 312, 790, 60, 2, 1); obj("cpd", "prepend camdrag", 380, 790, 110)
+wire("cpad", 0, "cpk", 0); wire("cpad", 1, "cpk", 1); wire("cpk", 0, "cpd", 0); wire("cpd", 0, "js", 0)
+
+# --- panel: timeline ----------------------------------------------------------------------------------
+label("h-tl", "TIMELINE", 430, 424, 90)
+switch("eOn", "play events", 430, 446); switch("eRec", "record", 545, 446)
+label("h-eLoop", "loop every (s)", 640, 448, 90); num("eLoop", 0, 0); new("eLoop", 732, 446, 55); feed("eLoop", "eLoop")
+label("h-eClk", "clock", 805, 448, 40); num("eClk", 0, 0); new("eClk", 848, 446, 55)
+wire("rt", DESTS.index("eLoop"), "eLoop", 0); wire("rt", DESTS.index("eClk"), "eClk", 0)
+label("h-eAt", "at (s)", 430, 478, 40); num("eAt", 0, 0); new("eAt", 472, 476, 55); feed("eAt", "eAt")
+wire("rt", DESTS.index("eAt"), "eAt", 0)
+menu("mWhat", "what", 535, 476, 110); menu("mVal", "value", 650, 476, 190)
+event_button("add", "add", 845, 476, 45); event_button("add now", "now", 894, 476, 70)
+label("h-ev", "events", 430, 508, 45); menu("mEv", "event", 478, 506, 362)
+event_button("delete", "delete", 845, 506, 55); event_button("clear", "clear", 904, 506, 50)
+event_button("roll timeline", "roll", 958, 506, 90)
+
 panel = m.patch["patcher"]
 panel["openinpresentation"] = 1
-panel["rect"] = [40.0, 60.0, 1380.0, 500.0]
+panel["rect"] = [40.0, 60.0, 1380.0, 600.0]
 
 if __name__ == "__main__":
     out = pathlib.Path(__file__).resolve().parent.parent / "examples" / "fluid_builder.maxpat"

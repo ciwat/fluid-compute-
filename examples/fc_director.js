@@ -2,6 +2,11 @@
 // from one clock, and tells the screen-space shader where the camera is looking.
 //   bang                      advance one frame (send before banging fluid.compute)
 //   cam static|orbit [deg_per_s] [radius] [height]|path [seconds_per_leg]
+//   cam orbit ... [start_deg]
+//   view spin radius height aim_y [start_deg|keep]   orbit, gliding from the present view
+//   path seconds_per_leg aim_y                       the same for the keyframed path
+//   glide seconds             length of the glide used by cam, view and path (0 = cut)
+//   lens degrees / shake amount
 //   aim x y z                 point the camera looks at
 //   stir rod_radius orbit_radius rad_per_s [hidden]   |  stir off
 //   dance size speed height   hidden sphere on a figure-eight   |  dance off
@@ -19,15 +24,17 @@ var speed = 15, radius = 9, height = 1, leg = 4;
 var target = [0, -1, 0];
 var rod = null, rocking = null, dancer = null, breath = null;
 var BALL = 0.5, handheight = -1.3, handat = null;
+var glidetime = 0, from = null, blend = 1, blendtime = 1, shaking = 0;
 // path keyframes: camera positions on a closed Catmull-Rom loop
 var keys = [[0, 0, 9], [6.5, 2, 6], [5, 5, 3], [0, 7, 5], [-6, 2.5, 5.5], [-4, -0.5, 7.5]];
 
-function cam(name, a, b, c) {
+function cam(name, a, b, c, d) {
     if (name !== "static" && name !== "orbit" && name !== "path") return;
+    start_glide();
     mode = name;
     time = 0;
     if (name === "orbit") {
-        angle = 0;
+        angle = d === undefined ? 0 : d * Math.PI / 180;
         speed = a === undefined ? 15 : a;
         radius = b === undefined ? 9 : b;
         height = c === undefined ? 1 : c;
@@ -35,6 +42,69 @@ function cam(name, a, b, c) {
     if (name === "path") leg = a > 0 ? a : 4;
     send_camera();
 }
+
+// orbit coordinates of a view, relative to what it looks at
+function around(p, t) {
+    var x = p[0] - t[0], z = p[2] - t[2];
+    return [Math.atan2(x, z), Math.sqrt(x * x + z * z), p[1] - t[1]];
+}
+
+// where the camera is now, part way through a glide or not
+function pose() {
+    var p = position(), t = target;
+    if (blend < 1 && from) {
+        var s = blend * blend * (3 - 2 * blend), a = around(from.p, from.t), b = around(p, t);
+        var turn = b[0] - a[0];
+        turn -= 2 * Math.PI * Math.round(turn / (2 * Math.PI));          // the short way round
+        var yaw = a[0] + turn * s, r = a[1] + (b[1] - a[1]) * s, h = a[2] + (b[2] - a[2]) * s;
+        t = [from.t[0] + (t[0] - from.t[0]) * s, from.t[1] + (t[1] - from.t[1]) * s, from.t[2] + (t[2] - from.t[2]) * s];
+        p = [t[0] + r * Math.sin(yaw), t[1] + h, t[2] + r * Math.cos(yaw)];
+    }
+    return { p: p, t: t };
+}
+
+function start_glide() {
+    if (glidetime > 0) {
+        from = pose();
+        blend = 0;
+        blendtime = glidetime;
+    } else
+        blend = 1;
+}
+
+function glide(seconds) { glidetime = seconds > 0 ? seconds : 0; }
+
+function view(spin, r, h, aimy, start) {
+    var now = pose();
+    start_glide();
+    if (start !== undefined && start !== "keep")
+        angle = start * Math.PI / 180;
+    else if (mode !== "orbit")
+        angle = around(now.p, now.t)[0];
+    mode = "orbit";
+    speed = spin;
+    radius = Math.max(0.3, r);              // straight overhead has no "right" direction
+    height = h;
+    target = [0, aimy, 0];
+    send_camera();
+}
+
+function path(seconds, aimy) {
+    start_glide();
+    if (mode !== "path") time = 0;
+    mode = "path";
+    leg = seconds > 0 ? seconds : 4;
+    target = [0, aimy, 0];
+    send_camera();
+}
+
+function lens(degrees) {
+    var d = Math.max(10, Math.min(100, degrees));
+    outlet(0, "lens_angle", d);
+    outlet(1, "param", "tanhalf", Math.tan(d * Math.PI / 360));
+}
+
+function shake(amount) { shaking = amount > 0 ? amount : 0; send_camera(); }
 
 function aim(x, y, z) { target = [x, y, z]; send_camera(); }
 
@@ -114,8 +184,8 @@ function unit(v) {
 }
 
 // camera axes in world space, for a camera with world +y kept upright
-function basis(pos) {
-    var back = unit([pos[0] - target[0], pos[1] - target[1], pos[2] - target[2]]);
+function basis(pos, look) {
+    var back = unit([pos[0] - look[0], pos[1] - look[1], pos[2] - look[2]]);
     var right = unit([back[2], 0, -back[0]]);                 // up x back
     var up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
               back[0] * right[1] - back[1] * right[0]];       // back x right
@@ -123,17 +193,25 @@ function basis(pos) {
 }
 
 function send_camera() {
-    var p = position(), b = basis(p);
+    var now = pose(), p = now.p, look = now.t;
+    if (shaking > 0) {
+        var j = [Math.sin(11.3 * time) + Math.sin(23.7 * time + 1), Math.sin(13.1 * time + 2) + Math.sin(29.9 * time),
+                 Math.sin(17.9 * time + 4) + Math.sin(31.3 * time + 3)];
+        p = [p[0] + 0.02 * shaking * j[0], p[1] + 0.02 * shaking * j[1], p[2] + 0.02 * shaking * j[2]];
+        look = [look[0] + 0.015 * shaking * j[2], look[1] + 0.015 * shaking * j[0], look[2]];
+    }
+    var b = basis(p, look);
     outlet(1, "param", "camright", b.right[0], b.right[1], b.right[2]);
     outlet(1, "param", "camup", b.up[0], b.up[1], b.up[2]);
     outlet(1, "param", "camback", b.back[0], b.back[1], b.back[2]);
     outlet(0, "position", p[0], p[1], p[2]);
-    outlet(0, "lookat", target[0], target[1], target[2]);
+    outlet(0, "lookat", look[0], look[1], look[2]);
 }
 
 function bang() {
     time += DT;
     angle += speed * Math.PI / 180 * DT;
+    if (blend < 1) blend = Math.min(1, blend + DT / blendtime);
     if (rod) {
         rod.a += rod.w * DT;
         var x = rod.orbit * Math.cos(rod.a), z = rod.orbit * Math.sin(rod.a);

@@ -1,6 +1,8 @@
 // fc_builder.js: the scene builder for fluid_builder.maxpat. Holds the whole scene, the preset lists,
-// randomizers, movement macros and the saved scenes. Camera, stirring rod, rocking and dancer are
-// left to fc_director.js.
+// randomizers, movement macros, the timeline and the saved scenes. Camera motion, stirring rod,
+// rocking and dancer are left to fc_director.js.
+//   scene = what you set up (and save). live = what is playing, which timed events change.
+//   A restart or loop puts live back to the scene.
 //   in : init | apply | restart | bang (one frame) | pick key index | dice key | ctl key value
 //        keep name... | recall index | forget | modelfile slot path
 //   out: destination followed by a message; the patch splits it with [route ...]
@@ -24,9 +26,38 @@ var FORCES = ["none", "vortex", "heartbeat", "roaming well", "planet", "black ho
 var GRAVITY = ["normal", "rocking", "ceiling flip", "bounce", "compass", "earthquake", "weightless", "low gravity"];
 var POURS = ["none", "stream", "double stream", "rain", "fountain", "sweep", "drip"];
 var BODIES = ["none", "ball", "box", "raft", "handful"];
-var CAMERAS = [["still", "cam orbit 0 6 1.8"], ["slow orbit", "cam orbit 8 6 2"], ["fast orbit", "cam orbit 35 6 2.5"],
-               ["top down", "cam orbit 6 2.5 6"], ["low angle", "cam orbit 10 6.5 0.3"], ["wide path", "cam path 5"],
-               ["quick path", "cam path 2"]];
+function view(spin, dist, height, more) {
+    var c = { mode: "orbit", spin: spin, dist: dist, height: height, angle: 0, aim: -0.6, leg: 5, lens: 45, shake: 0 }, k;
+    for (k in more) c[k] = more[k];
+    return c;
+}
+function move(secs, from, to) { to.from = from; to.move = secs; return to; }
+var CAMERAS = [["still", view(0, 6, 1.8)], ["slow orbit", view(8, 6, 2)], ["fast orbit", view(35, 6, 2.5)],
+               ["top down", view(6, 2.5, 6)], ["low angle", view(10, 6.5, 0.3)],
+               ["wide path", view(0, 7, 2, { mode: "path", leg: 5 })], ["quick path", view(0, 7, 2, { mode: "path", leg: 2 })],
+               ["close up", view(5, 3.2, 1, { aim: -1.1, lens: 40 })], ["side on", view(0, 6, 0.4, { angle: 90, aim: -0.8 })],
+               ["overhead spin", view(25, 0.6, 7, { aim: -1 })], ["handheld", view(3, 5, 1.2, { shake: 1 })],
+               ["dolly in", move(9, view(4, 11, 3), view(4, 3.6, 1.1, { aim: -1 }))],
+               ["pull back", move(9, view(6, 3, 0.8, { aim: -1 }), view(6, 9, 3))],
+               ["crane up", move(10, view(8, 5.5, -0.2), view(8, 3, 6))],
+               ["vertigo", move(8, view(0, 4.2, 0.8, { lens: 65 }), view(0, 9.5, 1.8, { lens: 29 }))]];
+var CAMKEYS = { cdist: "dist", chgt: "height", cang: "angle", cspin: "spin", caim: "aim", clens: "lens", cshake: "shake" };
+
+// timed events: what can happen, and the choices for each
+var WHAT = ["pour", "agitator", "force", "gravity", "bodies", "camera", "isosurface", "re-deal",
+            "compound A", "compound B", "compound C", "look A", "look B", "look C"];
+function choices(what) {
+    if (what === "pour") return POURS;
+    if (what === "agitator") return AGITATORS;
+    if (what === "force") return FORCES;
+    if (what === "gravity") return GRAVITY;
+    if (what === "bodies") return ["clear"].concat(BODIES.slice(1));
+    if (what === "camera") return ["this view"].concat(names(CAMERAS));
+    if (what === "isosurface") return names(ISOS);
+    if (what === "re-deal") return FILLS;
+    if (what.substr(0, 8) === "compound") return names0(data.compounds);
+    return names(LOOKS);
+}
 // opacity, level, rgb, blend index, depth test, wireframe
 var ISOS = [["off", null], ["glass", [0.3, 0.5, 0.7, 0.85, 1.0, 0, 1, 0]], ["skin", [0.8, 0.5, 0.95, 0.6, 0.55, 0, 1, 0]],
             ["ghost", [0.35, 0.35, 0.8, 0.9, 1.0, 1, 0, 0]], ["neon", [0.6, 0.6, 0.2, 1.0, 0.7, 2, 0, 0]],
@@ -45,12 +76,19 @@ function defaults() {
              fluids: [fluid(1.4, 150, 1, LOOKS[4][1], "sphere", "custom"), fluid(1.0, 20, 1, LOOKS[3][1], "duck", "custom"),
                       fluid(0.75, 40, 1, LOOKS[6][1], "cube", "custom")],
              agitator: 0, force: 0, gravity: 0, pour: 0, bodies: 0, camera: 1, iso: 0,
-             isoCtl: [0.45, 0.5, 0.6, 0.75, 0.95, 0, 1, 0] };
+             isoCtl: [0.45, 0.5, 0.6, 0.75, 0.95, 0, 1, 0],
+             cam: view(8, 6, 2), glide: 2, timeline: [], loop: 0, timed: 1 };
 }
 function fluid(d, v, f, look, model, name) {
     return { name: name, density: d, viscosity: v, flow: f, look: look.slice(), model: model, liquid: 0, file: "" };
 }
 var scene = defaults();
+var live = null;          // what is playing now
+var muted = 0;            // above zero while we are writing to the patch, so its echoes are ignored
+var next = 0;             // first timeline event not yet fired
+var recording = 0, frame = 0, evsel = -1;
+var draft = { at: 5, what: 0, value: 0 };
+var models = ["", "", ""];   // last model sent to each fluid, so a loop does not reread files
 
 // scenes that ship with the builder: name, fluids (compound family or look), then the macro choices by name
 var BUILTIN = {
@@ -81,7 +119,7 @@ function writetext(path, s) {
     f.eof = f.position;
     f.close();
 }
-function out() { outlet(0, Array.prototype.slice.call(arguments)); }
+function out() { muted++; outlet(0, Array.prototype.slice.call(arguments)); muted--; }
 function choose(a) { return a[Math.floor(Math.random() * a.length)]; }
 function rnd(a, b) { return a + (b - a) * Math.random(); }
 function pickint(n) { return Math.floor(Math.random() * n); }
@@ -112,31 +150,33 @@ function init() {
     menu("mGr", GRAVITY); menu("mPo", POURS); menu("mBo", BODIES); menu("mCam", names(CAMERAS));
     menu("mIso", names(ISOS)); menu("mN", ["one fluid", "two fluids", "three fluids"]);
     menu("mScene", sceneNames());
+    menu("mWhat", WHAT); menu("mVal", choices(WHAT[draft.what])); out("eAt", "set", draft.at);
     ready = true;
     apply();
 }
 function names0(list) { var r = [], i; for (i = 0; i < list.length; i++) r.push(list[i].name); return r; }
 
 // ---- sending the scene ------------------------------------------------------------------------
-function sendFluid(k) {
-    var f = scene.fluids[k];
+function sendLook(k, look) { out("lk" + k, look[0], look[1], look[2], look[3], look[4], look[5], look[6]); }
+function sendFluid(k, f) {
     out("u" + k, f.density, f.viscosity, f.flow);
-    out("lk" + k, f.look[0], f.look[1], f.look[2], f.look[3], f.look[4], f.look[5], f.look[6]);
+    sendLook(k, f.look);
     out("sf" + k, f.liquid);
-    sendModel(k);
+    sendModel(k, f);
 }
-function sendModel(k) {
-    var f = scene.fluids[k], slot = SLOTS[k];
+function sendModel(k, f) {
+    var slot = SLOTS[k], file = f.model === "duck" ? "duck.dae" : f.file, key = f.model + " " + (SHAPES[f.model] ? "" : file);
+    if (models[k] === key) return;
     if (SHAPES[f.model]) {
         out("g" + k, "shape", SHAPES[f.model][0]);
         out("g" + k, "dim", SHAPES[f.model][1], SHAPES[f.model][2]);
         out("m" + k, "targetname", "shape_" + slot);
     } else {
-        var file = f.model === "duck" ? "duck.dae" : f.file;
         if (!file) { post("fc_builder: fluid " + slot + " has no model file yet; use its load button\n"); return; }
         out("d" + k, "read", file);
         out("m" + k, "targetname", "model_" + slot);
     }
+    models[k] = key;
 }
 function showMenus() {
     var i, j;
@@ -150,16 +190,35 @@ function showMenus() {
     out("mBo", "set", scene.bodies); out("mCam", "set", scene.camera); out("mIso", "set", scene.iso);
     out("mN", "set", scene.n - 1);
 }
-// everything, without restarting the fluid
+function showCamera() {
+    var k;
+    for (k in CAMKEYS) out(k, "set", live.cam[CAMKEYS[k]]);
+    out("cglide", "set", scene.glide);
+}
+function showTimeline() {
+    var i, t = scene.timeline;
+    out("mEv", "clear");
+    for (i = 0; i < t.length; i++) out("mEv", "append", t[i].at.toFixed(1) + " s - " + t[i].what + " - " + t[i].value);
+    out("eLoop", "set", scene.loop);
+    out("eOn", "set", scene.timed);
+    evsel = t.length ? 0 : -1;
+}
+function fresh() {      // live state as the scene describes it
+    return { agitator: scene.agitator, force: scene.force, gravity: scene.gravity, pour: scene.pour,
+             iso: scene.iso, isoCtl: scene.isoCtl.slice(), cam: copy(scene.cam) };
+}
+// put everything back to the scene, without restarting the fluid
 function sendLive() {
     var i;
+    live = fresh();
     out("shade", "param", "nf", scene.n);
-    for (i = 0; i < 3; i++) sendFluid(i);
+    for (i = 0; i < 3; i++) sendFluid(i, scene.fluids[i]);
     out("sep", scene.separation);
     sendMotion();
-    sendCamera();
+    sendCamera(0);
     sendIso();
     showMenus();
+    showCamera();
 }
 function sendPhases() {
     var i;
@@ -169,48 +228,57 @@ function sendPhases() {
 }
 function apply() {
     if (!ready) return;
+    models = ["", "", ""];
     out("fc", "backend", "gpu"); out("fc", "dt", DT); out("fc", "param", "substeps", 6);
     out("fc", "bounds", -1.6, 1.6); out("fc", "shapes", 5);
-    sendLive();
+    showTimeline();
     restart();
 }
 function restart() {
     if (!ready) return;
     time = 0;
+    next = 0;
     sendPhases();
     out("fc", "fill", scene.fill);
     out("fc", "clearbodies");
     out("fc", "reset");
     out("fc", "objects", COUNT);
     out("fc", "param", "object_scale", SIZES[scene.size][1]);
-    sendBodies();
+    sendLive();
+    sendBodies(scene.bodies);
 }
 
 // ---- movement macros --------------------------------------------------------------------------
-function quiet() {  // stop every tool, so a new choice starts clean
-    out("fc", "stirrer", "off"); out("fc", "ghost", "off"); out("fc", "pour", "off"); out("fc", "param", "pour_phase", -1);
-    out("fc", "well", 0, 0, 0, 0, 1, 0); out("fc", "gravity", 0, -9.81, 0);
-    out("dir", "stir", "off"); out("dir", "rock", "off"); out("dir", "dance", "off");
-}
-function sendMotion() {
-    quiet();
-    var a = AGITATORS[scene.agitator], g = GRAVITY[scene.gravity];
+function sendAgitator() {
+    var a = AGITATORS[live.agitator];
+    out("fc", "stirrer", "off"); out("fc", "ghost", "off"); out("dir", "stir", "off"); out("dir", "dance", "off");
     if (a === "stir rod") out("dir", "stir", 0.25, 0.8, 1.6);
     if (a === "hidden stir") out("dir", "stir", 0.3, 0.8, 1.3, 1);
     if (a === "dancer") out("dir", "dance", 0.9, 1.4, -0.9);
+}
+function sendForce() {
+    out("fc", "well", 0, 0, 0, 0, 1, 0);
+    if (FORCES[live.force] === "planet") out("fc", "well", 0, -0.4, 0, 14, 0.7, 0.8);
+    if (FORCES[live.force] === "black hole") out("fc", "well", 0, -0.8, 0, 22, 0.3, 2.5);
+}
+function sendGravity() {
+    var g = GRAVITY[live.gravity];
+    out("dir", "rock", "off"); out("fc", "gravity", 0, -9.81, 0);
     if (g === "rocking") out("dir", "rock", 18, 3.5);
     if (g === "weightless") out("fc", "gravity", 0, 0, 0);
     if (g === "low gravity") out("fc", "gravity", 0, -2.5, 0);
-    if (FORCES[scene.force] === "planet") out("fc", "well", 0, -0.4, 0, 14, 0.7, 0.8);
-    if (FORCES[scene.force] === "black hole") out("fc", "well", 0, -0.8, 0, 22, 0.3, 2.5);
-    stepMacros(0);
+}
+function sendPour() { out("fc", "pour", "off"); out("fc", "param", "pour_phase", -1); }
+function sendMotion() {
+    sendAgitator(); sendForce(); sendGravity(); sendPour();
+    stepMacros(time);
 }
 function ghost(i, x, y, z, r) { out("fc", "ghost", i, x, y, z, r); }
 function pour(x, y, z, vx, vy, vz, r) { out("fc", "pour", x, y, z, vx, vy, vz, r); }
 function every(period) { return time === 0 || Math.floor(time / period) !== Math.floor((time - DT) / period); }
 
 function stepMacros(t) {
-    var a = AGITATORS[scene.agitator], f = FORCES[scene.force], g = GRAVITY[scene.gravity], p = POURS[scene.pour], i, q;
+    var a = AGITATORS[live.agitator], f = FORCES[live.force], g = GRAVITY[live.gravity], p = POURS[live.pour], i, q;
     if (a === "carousel")
         for (i = 0; i < 4; i++) { q = 1.1 * t + i * Math.PI / 2; ghost(1 + i, 0.95 * Math.cos(q), -1.15, 0.95 * Math.sin(q), 0.28); }
     if (a === "wave maker")
@@ -242,10 +310,15 @@ function stepMacros(t) {
 function bang() {
     if (!ready) return;
     time += DT;
+    if (scene.timed) {
+        if (scene.loop > 0 && time >= scene.loop) { restart(); return; }
+        while (next < scene.timeline.length && scene.timeline[next].at <= time) fire(scene.timeline[next++]);
+    }
     stepMacros(time);
+    if (++frame % 10 === 0) out("eClk", "set", Math.round(time * 10) / 10);
 }
-function sendBodies() {
-    var b = BODIES[scene.bodies];
+function sendBodies(n) {
+    var b = BODIES[n];
     if (b === "ball") out("fc", "body", "sphere", 0.32, -0.4, 1.3, 0, 0.8, 3);
     if (b === "box") out("fc", "body", "box", 0.3, 0.22, 0.28, 0.4, 1.3, 0.2, 0.7, 4);
     if (b === "raft") out("fc", "body", "box", 0.6, 0.08, 0.5, 0, 1.2, 0, 0.45, 4);
@@ -256,16 +329,95 @@ function sendBodies() {
         out("fc", "body", "box", 0.22, 0.12, 0.16, -0.5, 1.45, 0.7, 1.8, 4);
     }
 }
-function sendCamera() {
-    var w = CAMERAS[scene.camera][1].split(" ");
-    out("dir", "aim", 0, -0.6, 0);
-    outlet(0, ["dir"].concat([w[0], w[1]], w.slice(2).map(Number)));
+function camView(c, secs, keep) {
+    out("dir", "glide", secs);
+    out("dir", "lens", c.lens);
+    out("dir", "shake", c.shake);
+    if (c.mode === "path") out("dir", "path", c.leg, c.aim);
+    else out("dir", "view", c.spin, c.dist, c.height, c.aim, keep ? "keep" : c.angle);
+}
+// send live.cam; a moving shot cuts to its start, then glides to where it ends
+function sendCamera(secs) {
+    var c = live.cam;
+    if (c.from) { camView(c.from, 0); camView(c, c.move, true); }
+    else camView(c, secs);
 }
 function sendIso() {
-    var preset = ISOS[scene.iso][1], c = scene.isoCtl;
+    var c = live.isoCtl;
     out("isoA", c[0]); out("isoL", c[1]); out("isoR", c[2]); out("isoGn", c[3]); out("isoB", c[4]);
     out("blendm", c[5]); out("isoD", c[6]); out("isoW", c[7]);
-    out("isoT", preset ? 1 : 0);
+    out("isoT", ISOS[live.iso][1] ? 1 : 0);
+}
+
+// ---- timeline ---------------------------------------------------------------------------------
+function fire(e) {
+    var what = e.what, v = e.value, i = choices(what).indexOf(v), k = "ABC".indexOf(what.charAt(what.length - 1));
+    if (i < 0) return;
+    if (what === "pour") { live.pour = i; sendPour(); }
+    else if (what === "agitator") { live.agitator = i; sendAgitator(); }
+    else if (what === "force") { live.force = i; sendForce(); }
+    else if (what === "gravity") { live.gravity = i; sendGravity(); }
+    else if (what === "bodies") { if (i === 0) out("fc", "clearbodies"); else sendBodies(i); }
+    else if (what === "camera") {
+        live.cam = copy(i === 0 ? e.cam || scene.cam : CAMERAS[i - 1][1]);
+        sendCamera(scene.glide);
+        showCamera();
+    }
+    else if (what === "isosurface") { live.iso = i; if (ISOS[i][1]) live.isoCtl = ISOS[i][1].slice(); sendIso(); }
+    else if (what === "re-deal") out("fc", "fill", v);
+    else if (what.substr(0, 8) === "compound") {
+        var c = data.compounds[i], old = scene.fluids[k];
+        var f = { density: c.density, viscosity: c.viscosity, flow: c.flow, look: c.look, model: c.model,
+                  liquid: old.liquid, file: old.file };
+        sendFluid(k, f);
+        out("fc", "phase", k, f.density, f.viscosity, f.flow);
+    }
+    else sendLook(k, LOOKS[i][1]);
+}
+function sortTimeline() {
+    scene.timeline.sort(function (a, b) { return a.at - b.at; });
+    next = 0;       // carry on from the present time; what is past stays fired
+    while (next < scene.timeline.length && scene.timeline[next].at <= time) next++;
+}
+function addEvent(at, what, value) {
+    var e = { at: Math.max(0, Math.round(at * 10) / 10), what: what, value: value };
+    if (what === "camera" && value === "this view") { e.cam = copy(live.cam); delete e.cam.from; }
+    scene.timeline.push(e);
+    sortTimeline();
+    showTimeline();
+    out("mEv", "set", scene.timeline.indexOf(e));
+    evsel = scene.timeline.indexOf(e);
+    return e;
+}
+function event(cmd) {
+    if (!ready) return;
+    var what = WHAT[draft.what], value = choices(what)[draft.value];
+    if (cmd === "add") addEvent(draft.at, what, value);
+    else if (cmd === "now") addEvent(time, what, value);
+    else if (cmd === "delete" && evsel >= 0 && evsel < scene.timeline.length) {
+        scene.timeline.splice(evsel, 1); sortTimeline(); showTimeline();
+    }
+    else if (cmd === "clear") { scene.timeline = []; scene.loop = 0; next = 0; showTimeline(); sendLive(); }
+    else if (cmd === "roll") { rollTimeline(); showTimeline(); restart(); }
+}
+// a handful of changes over 40 seconds; whatever is switched on is switched off again later
+function rollTimeline() {
+    var t = [], at = 3 + pickint(3);
+    function push(when, what, value) { t.push({ at: when, what: what, value: value }); }
+    function other(list) { return list[1 + pickint(list.length - 1)]; }
+    while (at < 34) {
+        var kind = choose(["pour", "force", "gravity", "camera", "camera", "agitator", "bodies", "compound"]);
+        if (kind === "pour") { push(at, "pour", other(POURS)); push(at + 4, "pour", "none"); }
+        else if (kind === "force") { push(at, "force", other(FORCES)); push(at + 5, "force", "none"); }
+        else if (kind === "gravity") { push(at, "gravity", other(GRAVITY)); push(at + 4, "gravity", "normal"); }
+        else if (kind === "camera") push(at, "camera", choose(names(CAMERAS)));
+        else if (kind === "agitator") { push(at, "agitator", other(AGITATORS)); push(at + 5, "agitator", "none"); }
+        else if (kind === "bodies") push(at, "bodies", other(BODIES));
+        else push(at, "compound " + "ABC".charAt(pickint(scene.n)), choose(data.compounds).name);
+        at += 5 + pickint(3);
+    }
+    t.sort(function (a, b) { return a.at - b.at; });
+    scene.timeline = t; scene.loop = 40; scene.timed = 1;
 }
 
 // ---- menus, dice and manual edits -------------------------------------------------------------
@@ -282,22 +434,51 @@ function set(key, i) {
     else if (key === "fill") scene.fill = FILLS[i];
     else if (key === "count") scene.n = i + 1;
     else if (key === "iso") { scene.iso = i; if (ISOS[i][1]) scene.isoCtl = ISOS[i][1].slice(); }
+    else if (key === "camera") { scene.camera = i; scene.cam = copy(CAMERAS[i][1]); }
     else scene[key] = i;
 }
 function refresh(key) {
-    var head = key.substr(0, key.length - 1), k = Number(key.charAt(key.length - 1));
-    if (head === "compound" || head === "look") { sendFluid(k); out("fc", "phase", k, scene.fluids[k].density, scene.fluids[k].viscosity, scene.fluids[k].flow); }
-    else if (head === "model") sendModel(k);
+    var head = key.substr(0, key.length - 1), k = Number(key.charAt(key.length - 1)), f;
+    if (head === "compound" || head === "look") {
+        f = scene.fluids[k];
+        sendFluid(k, f);
+        out("fc", "phase", k, f.density, f.viscosity, f.flow);
+    }
+    else if (head === "model") sendModel(k, scene.fluids[k]);
     else if (key === "fill") out("fc", "fill", scene.fill);
-    else if (key === "count") { out("shade", "param", "nf", scene.n); sendPhases(); out("fc", "fill", scene.fill); sendMotion(); }
+    else if (key === "count") { out("shade", "param", "nf", scene.n); sendPhases(); out("fc", "fill", scene.fill); sendPour(); }
     else if (key === "size") out("fc", "param", "object_scale", SIZES[scene.size][1]);
-    else if (key === "agitator" || key === "force" || key === "gravity" || key === "pour") sendMotion();
+    else if (key === "agitator") { live.agitator = scene.agitator; sendAgitator(); }
+    else if (key === "force") { live.force = scene.force; sendForce(); }
+    else if (key === "gravity") { live.gravity = scene.gravity; sendGravity(); }
+    else if (key === "pour") { live.pour = scene.pour; sendPour(); }
     else if (key === "bodies") restart();
-    else if (key === "camera") sendCamera();
-    else if (key === "iso") sendIso();
+    else if (key === "camera") { live.cam = copy(scene.cam); sendCamera(scene.glide); showCamera(); }
+    else if (key === "iso") { live.iso = scene.iso; live.isoCtl = scene.isoCtl.slice(); sendIso(); }
     showMenus();
 }
-function pick(key, i) { if (ready) { set(key, i); refresh(key); } }
+// the timeline name of a panel choice, or null if it cannot be timed
+function eventFor(key, i) {
+    var head = key.substr(0, key.length - 1), letter = "ABC".charAt(Number(key.charAt(key.length - 1)));
+    if (head === "compound") return ["compound " + letter, data.compounds[i].name];
+    if (head === "look") return ["look " + letter, LOOKS[i][0]];
+    if (key === "agitator" || key === "force" || key === "gravity" || key === "pour") return [key, SIZEOF[key][i]];
+    if (key === "bodies") return ["bodies", i === 0 ? "clear" : BODIES[i]];
+    if (key === "camera") return ["camera", CAMERAS[i][0]];
+    if (key === "iso") return ["isosurface", ISOS[i][0]];
+    if (key === "fill") return ["re-deal", FILLS[i]];
+    return null;
+}
+function pick(key, i) {
+    if (!ready) return;
+    if (key === "what") { draft.what = i; draft.value = 0; menu("mVal", choices(WHAT[i])); return; }
+    if (key === "value") { draft.value = i; return; }
+    if (key === "event") { evsel = i; return; }
+    var e = recording ? eventFor(key, i) : null;
+    if (e) { fire(addEvent(time, e[0], e[1])); return; }   // recording leaves the scene itself alone
+    set(key, i);
+    refresh(key);
+}
 
 var SIZEOF = { fill: FILLS, agitator: AGITATORS, force: FORCES, gravity: GRAVITY, pour: POURS, bodies: BODIES,
                camera: CAMERAS, iso: ISOS, size: SIZES };
@@ -338,12 +519,12 @@ function invent(k) {
 }
 function dice(key) {
     if (!ready) return;
-    if (key === "all") { rollScene(); sendLive(); restart(); return; }
-    if (key === "looks") { for (var i = 0; i < 3; i++) set("look" + i, roll("look" + i)); sendLive(); return; }
+    if (key === "all") { rollScene(); scene.timeline = []; scene.loop = 0; showTimeline(); restart(); return; }
+    if (key === "looks") { for (var i = 0; i < 3; i++) { set("look" + i, roll("look" + i)); refresh("look" + i); } return; }
     if (key === "movement") {
         var keys = ["agitator", "force", "gravity", "pour", "camera"];
-        for (i = 0; i < keys.length; i++) set(keys[i], roll(keys[i]));
-        sendMotion(); sendCamera(); showMenus(); return;
+        for (i = 0; i < keys.length; i++) { set(keys[i], roll(keys[i])); refresh(keys[i]); }
+        return;
     }
     if (key.substr(0, 6) === "invent") { var k = Number(key.charAt(6)); invent(k); refresh("compound" + k); return; }
     set(key, roll(key));
@@ -351,6 +532,13 @@ function dice(key) {
 }
 // a number box or toggle in the patch changed: keep the scene in step so it saves what you see
 function ctl(key, value) {
+    if (muted || !live) return;          // our own values echoing back from the patch
+    if (CAMKEYS[key]) { camEdit(CAMKEYS[key], value); return; }
+    if (key === "cglide") { scene.glide = Math.max(0, value); return; }
+    if (key === "eAt") { draft.at = value; return; }
+    if (key === "eLoop") { scene.loop = Math.max(0, value); return; }
+    if (key === "eRec") { recording = value; return; }
+    if (key === "eOn") { scene.timed = value; if (!value) sendLive(); else sortTimeline(); return; }
     var k = Number(key.charAt(key.length - 1)), head = key.substr(0, key.length - 1);
     if (head === "density" || head === "viscosity" || head === "flow") scene.fluids[k][head] = value;
     else if (LOOKKEYS.indexOf(head) >= 0) scene.fluids[k].look[LOOKKEYS.indexOf(head)] = value;
@@ -358,8 +546,25 @@ function ctl(key, value) {
     else if (key === "separation") scene.separation = value;
     else {
         var iso = ["isoA", "isoL", "isoR", "isoGn", "isoB", "blendm", "isoD", "isoW"].indexOf(key);
-        if (iso >= 0) scene.isoCtl[iso] = value;
+        if (iso >= 0) scene.isoCtl[iso] = live.isoCtl[iso] = value;
     }
+}
+// hand control of the camera: from here on it is a plain orbit you have set yourself
+function camEdit(key, value) {
+    var c = live.cam;
+    delete c.from; delete c.move;
+    c[key] = value;
+    if (key !== "lens" && key !== "shake" && key !== "aim") c.mode = "orbit";
+    scene.cam = copy(c);
+    camView(c, 0, key !== "angle");
+}
+function camdrag(u, v) {
+    if (!ready) return;
+    live.cam.angle = Math.round(u / 127 * 360 - 180);
+    live.cam.spin = 0;
+    camEdit("height", Math.round(((127 - v) / 127 * 8 - 1) * 10) / 10);
+    camEdit("angle", live.cam.angle);
+    showCamera();
 }
 function modelfile() {
     var a = arrayfromargs(arguments), k = a.shift();
@@ -389,6 +594,23 @@ function forget() {
     writetext(here() + "fc_scenes.json", JSON.stringify(saved));
     menu("mScene", sceneNames());
 }
+// scenes saved before the timeline and camera controls existed
+function upgrade(s) {
+    var d = defaults(), k;
+    if (!s.cam) s.cam = copy(CAMERAS[s.camera || 0][1]);
+    for (k in d) if (s[k] === undefined) s[k] = d[k];
+    return s;
+}
+// timed events for some of the built-in scenes: [loop, [seconds, what, value]...]
+var SCRIPTS = {
+    "Lava lamp":    [40, [12, "camera", "close up"], [26, "camera", "crane up"]],
+    "Reactor core": [30, [6, "force", "heartbeat"], [12, "camera", "handheld"], [18, "force", "black hole"], [24, "force", "vortex"]],
+    "Tar pit":      [30, [8, "bodies", "handful"], [10, "camera", "dolly in"], [20, "agitator", "stir rod"]],
+    "Monsoon":      [36, [8, "camera", "low angle"], [14, "gravity", "normal"], [16, "pour", "none"], [20, "camera", "top down"],
+                     [24, "pour", "rain"], [24, "gravity", "rocking"]],
+    "Aftershock":   [24, [0, "gravity", "normal"], [5, "gravity", "earthquake"], [5, "camera", "handheld"], [11, "gravity", "normal"],
+                     [12, "camera", "pull back"]]
+};
 // a built-in scene picks a compound from each named family: a fresh variation every time
 function builtin(b) {
     var i, j;
@@ -400,14 +622,22 @@ function builtin(b) {
         if (pool.length) useCompound(i, choose(pool));
     }
     scene.agitator = AGITATORS.indexOf(b[3]); scene.force = FORCES.indexOf(b[4]); scene.gravity = GRAVITY.indexOf(b[5]);
-    scene.pour = POURS.indexOf(b[6]); scene.bodies = BODIES.indexOf(b[7]); scene.camera = names(CAMERAS).indexOf(b[8]);
+    scene.pour = POURS.indexOf(b[6]); scene.bodies = BODIES.indexOf(b[7]);
+    set("camera", names(CAMERAS).indexOf(b[8]));
 }
 function recall(i) {
     if (!ready) return;
     current = i;
     var name = sceneNames()[i];
-    if (BUILTIN[name]) builtin(BUILTIN[name]);
-    else if (saved[name]) scene = copy(saved[name]);
+    if (BUILTIN[name]) {
+        builtin(BUILTIN[name]);
+        var script = SCRIPTS[name];
+        if (script) {
+            scene.loop = script[0];
+            for (var j = 1; j < script.length; j++) scene.timeline.push({ at: script[j][0], what: script[j][1], value: script[j][2] });
+        }
+    }
+    else if (saved[name]) scene = upgrade(copy(saved[name]));
     else return;
     apply();
 }
