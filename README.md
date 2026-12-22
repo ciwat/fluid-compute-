@@ -273,3 +273,8 @@ Up to four fluids in one box (the patch uses three), each with its own particle 
 
 With more than one fluid, the instance outlets are grouped by fluid (`route 0 1 2`). This is an approximation:
 all particles weigh the same in the density sum, and the density ratio scales the forces each one feels.
+
+Looks and liquid surfaces (same patch): each fluid has red, green, blue, opacity, metalness, roughness and glow.
+They drive a `jit.gl.pbr` material on its models and, when `liquid` is ticked, a screen-space surface
+(`examples/shaders/fc_multi_surface.jxs`). The surface pass shows the nearest fluid and, if that one is
+see-through, the next one behind it.

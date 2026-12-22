@@ -1,0 +1,53 @@
+<jittershader name="fc_thick_multi">
+	<description>Particle thickness: each point adds the chord length of its sphere (metres) along the view ray. Render additively (blend_mode 1 1, no depth test). Needs @point_mode user_shader.</description>
+	<param name="MV" type="mat4" state="MODELVIEW_MATRIX" />
+	<param name="MVP" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
+	<param name="pos" type="vec3" state="POSITION" />
+	<param name="pointsize" type="float" default="0.1" />
+	<param name="viewheight" type="float" default="360.0" />
+	<param name="channel" type="int" default="0" />
+	<language name="glsl" version="1.5">
+		<bind param="MV" program="vp" />
+		<bind param="MVP" program="vp" />
+		<bind param="pos" program="vp" />
+		<bind param="pointsize" program="vp" />
+		<bind param="viewheight" program="vp" />
+		<bind param="pointsize" program="fp" />
+		<bind param="channel" program="fp" />
+		<program name="vp" type="vertex">
+<![CDATA[
+#version 330 core
+in vec3 pos;
+uniform mat4 MV;
+uniform mat4 MVP;
+uniform float pointsize;   // world-space particle diameter (metres)
+uniform float viewheight;  // pixels of the capture target, vertical
+out jit_PerVertex { smooth float vdepth; } jit_out;
+void main(){
+    vec4 v = MV * vec4(pos, 1.0);
+    float d = max(-v.z, 0.01);
+    jit_out.vdepth = d;
+    gl_Position = MVP * vec4(pos, 1.0);
+    // jit.gl.camera default lens_angle is 45 deg: pixels = size / (2 d tan(22.5deg)) * height
+    gl_PointSize = max(pointsize / (0.8284 * d) * viewheight, 1.0);
+}
+]]>
+		</program>
+		<program name="fp" type="fragment">
+<![CDATA[
+#version 330 core
+in jit_PerVertex { smooth float vdepth; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform float pointsize;
+uniform int channel;   // which fluid: 0 red, 1 green, 2 blue
+void main(){
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(c, c);
+    if (r2 > 1.0) discard;
+    float t = pointsize * sqrt(1.0 - r2);
+    outColor = vec4(channel == 0 ? t : 0.0, channel == 1 ? t : 0.0, channel == 2 ? t : 0.0, 1.0);
+}
+]]>
+		</program>
+	</language>
+</jittershader>

@@ -6,6 +6,8 @@ N = 8000
 boxes, lines = [], []
 
 
+SURFACE = (pathlib.Path(__file__).resolve().parent / "multi_surface.jxs.in").read_text()
+
 def box(i, cls, text, rect, nin, nout, types, **extra):
     b = {"id": i, "maxclass": cls, "patching_rect": [float(v) for v in rect], "numinlets": nin, "numoutlets": nout}
     if nout:
@@ -61,6 +63,110 @@ for s, (label, n, coeffs, sep, fill, pour) in enumerate(SCENES):
     wire(f"s{s}t", 1, f"s{s}s", 0); wire(f"s{s}s", 0, "sep", 0)
     wire(f"s{s}t", 0, f"s{s}z", 0); wire(f"s{s}z", 0, "fc", 0)
 msg("stop", "pour off", 880, 105, 70); wire("stop", 0, "fc", 0)
+
+# look of each fluid: red green blue, opacity, metalness, roughness, glow
+HONEY, WATER, OIL = "1. 0.62 0.08 0.92 0. 0.12 0.05", "0.15 0.5 0.95 0.45 0. 0.05 0.", "0.85 0.75 0.2 0.7 0.1 0.08 0."
+PAINT, CHROME, GLOW = "0.95 0.15 0.45 1. 0. 0.45 0.", "0.75 0.78 0.82 1. 1. 0.15 0.", "0.2 1. 0.5 1. 0. 0.4 0.6"
+CHALK = "0.92 0.9 0.82 1. 0. 0.8 0."
+LOOKS = [(CHROME, WATER, GLOW), (WATER, OIL, PAINT), (HONEY, WATER, PAINT), (CHALK, PAINT, WATER), (WATER, HONEY, PAINT)]
+for s, looks in enumerate(LOOKS):
+    x = 20 + 170 * s
+    n = SCENES[s][1]
+    for k, look in enumerate(looks):
+        msg(f"s{s}l{k}", look, x, 1150 + 40 * k, 160, 36)
+        wire(f"s{s}t", 1, f"s{s}l{k}", 0); wire(f"s{s}l{k}", 0, f"lk{k}", 0)
+    msg(f"s{s}n", f"param nf {n}", x, 1272, 90)
+    wire(f"s{s}t", 2, f"s{s}n", 0); wire(f"s{s}n", 0, "shade", 0)
+com("c-lk", "5. look of each fluid (set by the scenes, then edit): red | green | blue | opacity | metalness | roughness | glow. "
+    "Tick 'liquid' to draw that fluid as a surface instead of models.", 20, 1310, 900)
+
+# --- materials and surface switches ----------------------------------------------------------------
+obj("light", "jit.gl.light multi_world @position 3. 4. 5.", 1210, 940, 260, 1, 2)
+for k, name in enumerate("ABC"):
+    y = 1340 + 120 * k
+    com(f"ln{k}", f"fluid {name}", 20, y, 55)
+    obj(f"lk{k}", "unpack 0. 0. 0. 0. 0. 0. 0.", 80, y, 170, 1, 7)
+    for j in range(7):
+        num(f"l{k}{j}", 260 + 65 * j, y)
+        wire(f"lk{k}", j, f"l{k}{j}", 0)
+    obj(f"col{k}", "pak 0. 0. 0. 1.", 80, y + 30, 90, 4, 1)
+    for j in range(4):
+        wire(f"l{k}{j}", 0, f"col{k}", j)
+    obj(f"md{k}", "prepend mat_diffuse", 180, y + 30, 120)
+    obj(f"tn{k}", f"prepend param tint{name}", 310, y + 30, 130)
+    obj(f"me{k}", "prepend metalness", 450, y + 30, 110)
+    obj(f"ro{k}", "prepend roughness", 570, y + 30, 110)
+    obj(f"gt{k}", "t b f", 690, y + 30, 45, 1, 2)
+    obj(f"em{k}", "vexpr $f1 * $f2 @scalarmode 1", 745, y + 30, 180, 2, 1)
+    obj(f"ep{k}", "prepend mat_emission", 935, y + 30, 130)
+    obj(f"lv{k}", "pak 0. 0.3 0. 0.", 80, y + 58, 100, 4, 1)
+    obj(f"lp{k}", f"prepend param look{name}", 190, y + 58, 140)
+    obj(f"lt{k}", "< 0.99", 340, y + 58, 50, 2, 1)
+    obj(f"bl{k}", "prepend blend_enable", 400, y + 58, 130)
+    obj(f"pbr{k}", f"jit.gl.pbr multi_world @name pbr_{name} @override 1", 540, y + 58, 300, 1, 2)
+    box(f"sf{k}", "toggle", None, [860, y + 58, 24, 24], 1, 1, ["int"], parameter_enable=0)
+    com(f"sfc{k}", "liquid", 888, y + 60, 45)
+    obj(f"inv{k}", "!- 1", 940, y + 58, 40, 2, 1)
+    obj(f"en{k}", "prepend enable", 990, y + 58, 95)
+    wire(f"col{k}", 0, f"md{k}", 0); wire(f"md{k}", 0, f"pbr{k}", 0)
+    wire(f"col{k}", 0, f"tn{k}", 0); wire(f"tn{k}", 0, "shade", 0)
+    wire(f"col{k}", 0, f"em{k}", 0); wire(f"em{k}", 0, f"ep{k}", 0); wire(f"ep{k}", 0, f"pbr{k}", 0)
+    wire(f"l{k}4", 0, f"me{k}", 0); wire(f"me{k}", 0, f"pbr{k}", 0); wire(f"l{k}4", 0, f"lv{k}", 0)
+    wire(f"l{k}5", 0, f"ro{k}", 0); wire(f"ro{k}", 0, f"pbr{k}", 0); wire(f"l{k}5", 0, f"lv{k}", 1)
+    wire(f"l{k}6", 0, f"gt{k}", 0); wire(f"gt{k}", 1, f"em{k}", 1); wire(f"gt{k}", 0, f"col{k}", 0)
+    wire(f"l{k}6", 0, f"lv{k}", 2)
+    wire(f"lv{k}", 0, f"lp{k}", 0); wire(f"lp{k}", 0, "shade", 0)
+    wire(f"l{k}3", 0, f"lt{k}", 0); wire(f"lt{k}", 0, f"bl{k}", 0); wire(f"bl{k}", 0, f"m{k}", 0)
+    wire(f"pbr{k}", 0, f"m{k}", 0)     # the material goes to the multiple, not to the copied object
+    wire(f"sf{k}", 0, f"inv{k}", 0); wire(f"inv{k}", 0, f"en{k}", 0); wire(f"en{k}", 0, f"m{k}", 0)
+    wire(f"sf{k}", 0, "surf", k)
+msg("allS", "1", 20, 1700, 30); com("c-allS", "all liquid", 55, 1702, 70)
+msg("allM", "0", 130, 1700, 30); com("c-allM", "all models", 165, 1702, 70)
+for k in range(3):
+    wire("allS", 0, f"sf{k}", 0); wire("allM", 0, f"sf{k}", 0)
+obj("surf", "pak 0. 0. 0.", 260, 1700, 90, 3, 1)
+obj("surfP", "prepend param surf", 360, 1700, 120)
+obj("sum", "zl sum", 500, 1700, 60, 2, 2)
+obj("any", "> 0.", 570, 1700, 45, 2, 1)
+obj("anyP", "prepend enable", 680, 1700, 95)
+wire("surf", 0, "surfP", 0); wire("surfP", 0, "shade", 0); wire("surf", 0, "sum", 0); wire("sum", 0, "any", 0); wire("any", 0, "anyP", 0)
+
+# --- liquid surfaces: one depth capture per fluid, shared thickness, one composite pass ------------
+CAM = "@position 0. 1.2 6. @lookat 0. -0.6 0."
+com("c-sf", "6. surface passes: particle depth per fluid (blurred), thickness in one image (red, green, blue = A, B, C)", 20, 1740, 700)
+NODE = "jit.gl.node multi_world @name {n} @capture 1 @type float32 @adapt 0 @dim {w} {h} @erase_color {e} @depth_enable {d}"
+SL = "jit.gl.slab multi_world @file {f} @inputs {i} @type float32 @adapt 0 @dim 640 360"
+obj("nodeT", NODE.format(n="fm_t", w=320, h=180, e="0. 0. 0. 0.", d=0), 20, 1770, 560, 1, 3)
+obj("camT", f"jit.gl.camera fm_t {CAM}", 600, 1770, 360, 1, 2)
+obj("shade", SL.format(f="fc_multi_surface.jxs", i=4), 20, 2180, 560, 4, 2)
+obj("vp", "jit.gl.videoplane multi_world @transform_reset 2 @depth_enable 0 @blend_enable 1 @layer 10", 20, 2210, 500, 2, 2)
+wire("nodeT", 0, "shade", 3); wire("shade", 0, "vp", 0)
+for k in range(3):
+    y = 1805 + 122 * k
+    obj(f"nodeD{k}", NODE.format(n=f"fm_d{k}", w=640, h=360, e="100. 100. 100. 1.", d=1), 20, y, 560, 1, 3)
+    obj(f"camD{k}", f"jit.gl.camera fm_d{k} {CAM}", 600, y, 360, 1, 2)
+    obj(f"shP{k}", f"jit.gl.shader fm_d{k} @name fm_sh_p{k} @file fc_depth_points.jxs", 970, y, 400, 1, 2)
+    obj(f"meshP{k}", f"jit.gl.mesh fm_d{k} @draw_mode points @point_mode user_shader @shader fm_sh_p{k} @depth_enable 1 @blend_enable 0", 20, y + 28, 620, 2, 2)
+    obj(f"shT{k}", f"jit.gl.shader fm_t @name fm_sh_t{k} @file fc_thick_multi.jxs", 970, y + 28, 400, 1, 2)
+    obj(f"meshT{k}", f"jit.gl.mesh fm_t @draw_mode points @point_mode user_shader @shader fm_sh_t{k} @depth_enable 0 @blend_enable 1 @blend_mode 1 1", 20, y + 56, 660, 2, 2)
+    msg(f"ch{k}", f"param channel {k}, param pointsize 0.2", 700, y + 56, 250)
+    msg(f"ps{k}", "param pointsize 0.2", 970, y + 56, 130)
+    obj(f"bh{k}", SL.format(f="fc_ssf_blur_h.jxs", i=1), 20, y + 84, 460, 1, 2)
+    obj(f"bv{k}", SL.format(f="fc_ssf_blur_v.jxs", i=1), 500, y + 84, 460, 1, 2)
+    wire(f"x0{k}", 0, f"meshP{k}", 0); wire(f"x0{k}", 0, f"meshT{k}", 0)
+    wire(f"nodeD{k}", 0, f"bh{k}", 0); wire(f"bh{k}", 0, f"bv{k}", 0); wire(f"bv{k}", 0, "shade", k)
+    wire(f"ch{k}", 0, f"shT{k}", 0); wire(f"ps{k}", 0, f"shP{k}", 0)
+    wire("anyP", 0, f"nodeD{k}", 0)
+wire("anyP", 0, "nodeT", 0); wire("anyP", 0, "vp", 0)
+obj("lb2", "loadbang", 1210, 970, 60)
+obj("lb2t", "t b b", 1210, 1000, 45, 1, 2)
+wire("lb2", 0, "lb2t", 0)
+wire("lb2t", 1, "ch0", 0)
+for k in range(3):
+    if k:
+        wire("lb2t", 1, f"ch{k}", 0)
+    wire("lb2t", 1, f"ps{k}", 0)
+wire("lb2t", 0, "allM", 0)
 
 # --- live coefficients -----------------------------------------------------------------------------
 com("c-co", "3. live values per fluid: density (0.25-4, higher sinks) | viscosity | flow (<1 thins, >1 thickens)", 20, 450, 600)
@@ -120,6 +226,17 @@ obj("lbt", "t b b b", 1210, 865, 55, 1, 3)
 msg("duck", "read duck.dae", 1210, 895, 100)
 wire("lb", 0, "lbt", 0); wire("lbt", 2, "duck", 0); wire("duck", 0, "d0", 0)
 wire("lbt", 1, "um0", 0); wire("lbt", 0, "s0", 0)
+
+# shaders for the surfaces
+shaders = pathlib.Path(__file__).resolve().parent.parent / "examples" / "shaders"
+thick = (shaders / "fc_thick_points.jxs").read_text()
+thick = thick.replace('name="fc_thick_points"', 'name="fc_thick_multi"')
+thick = thick.replace('<language', '<param name="channel" type="int" default="0" />\n\t<language', 1)
+thick = thick.replace('<program name="vp"', '<bind param="channel" program="fp" />\n\t\t<program name="vp"', 1)
+thick = thick.replace("uniform float pointsize;\nvoid main", "uniform float pointsize;\nuniform int channel;   // which fluid: 0 red, 1 green, 2 blue\nvoid main")
+thick = thick.replace("outColor = vec4(t, t, t, 1.0);", "outColor = vec4(channel == 0 ? t : 0.0, channel == 1 ? t : 0.0, channel == 2 ? t : 0.0, 1.0);")
+(shaders / "fc_thick_multi.jxs").write_text(thick, newline="\n")
+(shaders / "fc_multi_surface.jxs").write_text(SURFACE, newline="\n")
 
 patch = {"patcher": {"fileversion": 1, "appversion": {"major": 9, "minor": 0, "revision": 0, "architecture": "x64", "modernui": 1},
                      "classnamespace": "box", "rect": [60.0, 80.0, 1360.0, 900.0], "boxes": boxes, "lines": lines}}
