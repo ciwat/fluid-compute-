@@ -13,7 +13,7 @@
       40.0,
       60.0,
       1380.0,
-      730.0
+      764.0
     ],
     "boxes": [
       {
@@ -6463,8 +6463,9 @@
             22.0
           ],
           "numinlets": 1,
-          "numoutlets": 116,
+          "numoutlets": 117,
           "outlettype": [
+            "",
             "",
             "",
             "",
@@ -6582,7 +6583,7 @@
             "",
             ""
           ],
-          "text": "route fc dir shade sep u0 u1 u2 lk0 lk1 lk2 sf0 sf1 sf2 m0 m1 m2 g0 g1 g2 d0 d1 d2 isoT isoA isoL isoR isoGn isoB blendm isoD isoW mC0 mC1 mC2 mL0 mL1 mL2 mM0 mM1 mM2 mFill mSize mAg mFo mGr mPo mBo mCam mIso mN mScene mWhat mVal mEv eAt eLoop eOn eRec eClk cdist chgt cang cspin caim clens cshake cglide mObj mPlaced dx dz dlift dsize dyaw dpitch droll dspin dfall om0 om1 om2 om3 om4 om5 om6 om7 om8 om9 os0 os1 os2 os3 os4 os5 os6 os7 os8 os9 mInto fxdur fxamt g3 dphys dweight dflip tx0 tx1 tx2 tx3 tx4 tx5 tx6 tx7 tx8 tx9"
+          "text": "route fc dir shade sep u0 u1 u2 lk0 lk1 lk2 sf0 sf1 sf2 m0 m1 m2 g0 g1 g2 d0 d1 d2 isoT isoA isoL isoR isoGn isoB blendm isoD isoW mC0 mC1 mC2 mL0 mL1 mL2 mM0 mM1 mM2 mFill mSize mAg mFo mGr mPo mBo mCam mIso mN mScene mWhat mVal mEv eAt eLoop eOn eRec eClk cdist chgt cang cspin caim clens cshake cglide mObj mPlaced dx dz dlift dsize dyaw dpitch droll dspin dfall om0 om1 om2 om3 om4 om5 om6 om7 om8 om9 os0 os1 os2 os3 os4 os5 os6 os7 os8 os9 mInto fxdur fxamt g3 dphys dweight dflip opv tx0 tx1 tx2 tx3 tx4 tx5 tx6 tx7 tx8 tx9"
         }
       },
       {
@@ -15306,6 +15307,296 @@
             70.0,
             20.0
           ]
+        }
+      },
+      {
+        "box": {
+          "id": "h-ops",
+          "maxclass": "comment",
+          "patching_rect": [
+            10.0,
+            714.0,
+            130.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "PARTICLE OPACITY",
+          "presentation": 1,
+          "presentation_rect": [
+            10.0,
+            714.0,
+            130.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "h-op-s0",
+          "maxclass": "comment",
+          "patching_rect": [
+            146.0,
+            714.0,
+            52.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "fluid A",
+          "presentation": 1,
+          "presentation_rect": [
+            146.0,
+            714.0,
+            52.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "op-s0",
+          "maxclass": "slider",
+          "patching_rect": [
+            200.0,
+            714.0,
+            160.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "parameter_enable": 0,
+          "floatoutput": 1,
+          "size": 1.0,
+          "presentation": 1,
+          "presentation_rect": [
+            200.0,
+            714.0,
+            160.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "op-t0",
+          "maxclass": "newobj",
+          "patching_rect": [
+            300.0,
+            3300.0,
+            80.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend set"
+        }
+      },
+      {
+        "box": {
+          "id": "h-op-s1",
+          "maxclass": "comment",
+          "patching_rect": [
+            376.0,
+            714.0,
+            52.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "fluid B",
+          "presentation": 1,
+          "presentation_rect": [
+            376.0,
+            714.0,
+            52.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "op-s1",
+          "maxclass": "slider",
+          "patching_rect": [
+            430.0,
+            714.0,
+            160.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "parameter_enable": 0,
+          "floatoutput": 1,
+          "size": 1.0,
+          "presentation": 1,
+          "presentation_rect": [
+            430.0,
+            714.0,
+            160.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "op-t1",
+          "maxclass": "newobj",
+          "patching_rect": [
+            400.0,
+            3300.0,
+            80.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend set"
+        }
+      },
+      {
+        "box": {
+          "id": "h-op-s2",
+          "maxclass": "comment",
+          "patching_rect": [
+            606.0,
+            714.0,
+            52.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "fluid C",
+          "presentation": 1,
+          "presentation_rect": [
+            606.0,
+            714.0,
+            52.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "op-s2",
+          "maxclass": "slider",
+          "patching_rect": [
+            660.0,
+            714.0,
+            160.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "parameter_enable": 0,
+          "floatoutput": 1,
+          "size": 1.0,
+          "presentation": 1,
+          "presentation_rect": [
+            660.0,
+            714.0,
+            160.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "op-t2",
+          "maxclass": "newobj",
+          "patching_rect": [
+            500.0,
+            3300.0,
+            80.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend set"
+        }
+      },
+      {
+        "box": {
+          "id": "h-op-s3",
+          "maxclass": "comment",
+          "patching_rect": [
+            836.0,
+            714.0,
+            52.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "vapour",
+          "presentation": 1,
+          "presentation_rect": [
+            836.0,
+            714.0,
+            52.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "op-s3",
+          "maxclass": "slider",
+          "patching_rect": [
+            890.0,
+            714.0,
+            160.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "parameter_enable": 0,
+          "floatoutput": 1,
+          "size": 1.0,
+          "presentation": 1,
+          "presentation_rect": [
+            890.0,
+            714.0,
+            160.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "fd_179",
+          "maxclass": "newobj",
+          "patching_rect": [
+            0.0,
+            670.0,
+            120.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend ctl opv"
         }
       }
     ],
@@ -24686,7 +24977,7 @@
         "patchline": {
           "source": [
             "rt",
-            105
+            106
           ],
           "destination": [
             "tx0",
@@ -24698,7 +24989,7 @@
         "patchline": {
           "source": [
             "rt",
-            106
+            107
           ],
           "destination": [
             "tx1",
@@ -24710,7 +25001,7 @@
         "patchline": {
           "source": [
             "rt",
-            107
+            108
           ],
           "destination": [
             "tx2",
@@ -24722,7 +25013,7 @@
         "patchline": {
           "source": [
             "rt",
-            108
+            109
           ],
           "destination": [
             "tx3",
@@ -24734,7 +25025,7 @@
         "patchline": {
           "source": [
             "rt",
-            109
+            110
           ],
           "destination": [
             "tx4",
@@ -24746,7 +25037,7 @@
         "patchline": {
           "source": [
             "rt",
-            110
+            111
           ],
           "destination": [
             "tx5",
@@ -24758,7 +25049,7 @@
         "patchline": {
           "source": [
             "rt",
-            111
+            112
           ],
           "destination": [
             "tx6",
@@ -24770,7 +25061,7 @@
         "patchline": {
           "source": [
             "rt",
-            112
+            113
           ],
           "destination": [
             "tx7",
@@ -24782,7 +25073,7 @@
         "patchline": {
           "source": [
             "rt",
-            113
+            114
           ],
           "destination": [
             "tx8",
@@ -24794,7 +25085,7 @@
         "patchline": {
           "source": [
             "rt",
-            114
+            115
           ],
           "destination": [
             "tx9",
@@ -24830,6 +25121,150 @@
         "patchline": {
           "source": [
             "ppose",
+            0
+          ],
+          "destination": [
+            "js",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "op-s0",
+            0
+          ],
+          "destination": [
+            "l03",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "l03",
+            0
+          ],
+          "destination": [
+            "op-t0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "op-t0",
+            0
+          ],
+          "destination": [
+            "op-s0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "op-s1",
+            0
+          ],
+          "destination": [
+            "l13",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "l13",
+            0
+          ],
+          "destination": [
+            "op-t1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "op-t1",
+            0
+          ],
+          "destination": [
+            "op-s1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "op-s2",
+            0
+          ],
+          "destination": [
+            "l23",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "l23",
+            0
+          ],
+          "destination": [
+            "op-t2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "op-t2",
+            0
+          ],
+          "destination": [
+            "op-s2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            105
+          ],
+          "destination": [
+            "op-s3",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "op-s3",
+            0
+          ],
+          "destination": [
+            "fd_179",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "fd_179",
             0
           ],
           "destination": [

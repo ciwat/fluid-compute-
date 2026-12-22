@@ -49,7 +49,7 @@ DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "
          + ["cdist", "chgt", "cang", "cspin", "caim", "clens", "cshake", "cglide"]
          + ["mObj", "mPlaced", "dx", "dz", "dlift", "dsize", "dyaw", "dpitch", "droll", "dspin", "dfall"]
          + [f"o{c}{k}" for c in "ms" for k in range(10)]
-         + ["mInto", "fxdur", "fxamt", "g3", "dphys", "dweight", "dflip"] + [f"tx{k}" for k in range(10)])
+         + ["mInto", "fxdur", "fxamt", "g3", "dphys", "dweight", "dflip", "opv"] + [f"tx{k}" for k in range(10)])
 obj("js", "js fc_builder.js", 20, 760, 130, 1, 1)
 obj("rt", "route " + " ".join(DESTS), 20, 800, 1800, 1, len(DESTS) + 1)
 wire("js", 0, "rt", 0)
@@ -286,9 +286,23 @@ for i, (key, text, x, w) in enumerate((("wide", "custom w", 290, 62), ("high", "
 show("scrF", 790, 680, 18, 18); label("h-scrF", "fullscreen", 812, 680, 70)
 show("scrS", 900, 680, 300, 20)
 
+# --- panel: particle opacity, one slider per fluid and one for the vapour ----------------------------
+label("h-ops", "PARTICLE OPACITY", 10, 714, 130)
+for k, (name, x) in enumerate((("fluid A", 146), ("fluid B", 376), ("fluid C", 606), ("vapour", 836))):
+    s = f"op-s{k}"
+    label(f"h-{s}", name, x, 714, 52)
+    box(s, "slider", None, [0, 0, 160, 20], 1, 1, [""], parameter_enable=0, floatoutput=1, size=1.0); new(s, x + 54, 714, 160, 20)
+    if k < 3:
+        obj(f"op-t{k}", "prepend set", 300 + 100 * k, 3300, 80)
+        wire(s, 0, f"l{k}3", 0)                                   # the fluid's own opacity value does the rest
+        wire(f"l{k}3", 0, f"op-t{k}", 0); wire(f"op-t{k}", 0, s, 0)
+    else:
+        wire("rt", DESTS.index("opv"), s, 0)
+        feed(s, "opv")
+
 panel = m.patch["patcher"]
 panel["openinpresentation"] = 1
-panel["rect"] = [40.0, 60.0, 1380.0, 730.0]
+panel["rect"] = [40.0, 60.0, 1380.0, 764.0]
 
 if __name__ == "__main__":
     out = pathlib.Path(__file__).resolve().parent.parent / "examples" / "fluid_builder.maxpat"

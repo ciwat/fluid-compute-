@@ -97,6 +97,8 @@ var draft = { at: 5, what: 0, value: 0 };
 var POOL = 10;
 var dropper = { object: 0, x: 0, z: 0, lift: 0, size: 1, yaw: 0, pitch: 0, roll: 0, spin: 1, fall: 1, physical: 0, weight: 0.6 };
 var tank = [];               // per placed object: { t, b, angle, speed, height, rest, landed }
+var unheard = 0, noBodies = false;    // frames since the external answered "poses"
+var vapourAlpha = 0.3, condensed = false;
 var tags = 0, white = null, flipTex = 0, shown = [];    // shown: the texture each mesh slot holds
 var loadedObj = null, objPath = "", objCache = {};
 var meshes = [], picked = -1, dripping = false, opacity = 1, uid = 0;
@@ -177,6 +179,7 @@ function init() {
     menu("mInto", ["fluid A", "fluid B", "fluid C"]);
     out("fxdur", "set", effect.dur); out("fxamt", "set", effect.amount);
     out("dweight", "set", dropper.weight);
+    out("opv", "set", vapourAlpha);
     showDropper();
     menu("mWhat", WHAT); menu("mVal", choices(WHAT[draft.what])); out("eAt", "set", draft.at);
     ready = true;
@@ -264,6 +267,7 @@ function apply() {
     out("fc", "bounds", -1.6, 1.6); out("fc", "shapes", 6);
     out("dir", "room", 1.6);
     shown = [];
+    noBodies = false;
     showTimeline();
     restart();
 }
@@ -273,7 +277,8 @@ function restart() {
     next = 0;
     melting = [];
     vaporous = false;
-    out("g3", "color", 0.85, 0.92, 1, 0.3);
+    condensed = false;
+    vapourColour();
     sendPhases();
     out("fc", "fill", scene.fill);
     tank = [];                        // the reset drops their bodies; they are made again with the scene
@@ -457,7 +462,7 @@ function admit(t, fall) {
     var o = { t: t, b: b, angle: 0, scale: 1, sink: 0, speed: 0, height: fall ? high : rest, rest: rest, landed: !fall || high === rest,
               said: JSON.stringify(t), image: t.obj && objCache[t.obj] ? objCache[t.obj].texture : null };
     tank.push(o);
-    if (t.physical) {
+    if (t.physical && !noBodies) {
         o.landed = true;
         o.tag = ++tags;
         // a body is let go above the liquid, not inside it
@@ -487,6 +492,7 @@ function remakeBodies() {
 // the external's answer to "poses"
 function pose(tag, x, y, z, qx, qy, qz, qw) {
     var i;
+    unheard = 0;
     for (i = 0; i < tank.length; i++) if (tank[i].tag === tag && !tank[i].frozen) tank[i].pose = { p: [x, y, z], q: [qx, qy, qz, qw] };
 }
 // how an object that is not upright is turned
@@ -590,6 +596,17 @@ function placeAll() {
     dropBodies(old);
     refreshTank();
 }
+// an external from before physical objects never answers: leave the objects static and say so once
+function staticOnly() {
+    var i;
+    noBodies = true;
+    unheard = 0;
+    post("fc_builder: this fluid.compute does not support physical objects. Quit Max, replace fluid.compute.mxe64 "
+         + "with the newest build, and remove any other copies from Max's search path.\n");
+    for (i = 0; i < tank.length; i++) if (isBody(tank[i])) { tank[i].tag = undefined; tank[i].height = tank[i].rest; }
+    sendPrims();
+    drawTank();
+}
 function dropBodies(list) {
     var i;
     for (i = 0; i < list.length; i++) if (list[i] && isBody(list[i])) out("fc", "bodydrop", list[i].tag);
@@ -606,10 +623,15 @@ function vapour(state) {     // idle: weightless placeholder, rising, or raining
     else if (state === "raining") out("fc", "phase", VAPOUR, 1.1, 5, 1, 1);
     else out("fc", "phase", VAPOUR, 1, 1, 1, 1);    // no particles yet
 }
+function vapourColour() {
+    if (condensed) out("g3", "color", 0.65, 0.82, 1, Math.min(1, 2.5 * vapourAlpha));
+    else out("g3", "color", 0.85, 0.92, 1, vapourAlpha);
+}
 function condense() {
     vaporous = false;
     vapour("raining");
-    out("g3", "color", 0.65, 0.82, 1, 0.75);
+    condensed = true;
+    vapourColour();
 }
 // turn a placed object into `into` (0..2 a fluid, VAPOUR) over `secs`, releasing about `amount` particles
 function dissolve(o, into, secs, amount) {
@@ -617,7 +639,7 @@ function dissolve(o, into, secs, amount) {
     for (i = 0; i < melting.length; i++) if (melting[i].o === o) return;
     if (into !== VAPOUR) into = Math.min(into, scene.n - 1);
     else {
-        if (!vaporous) out("g3", "color", 0.85, 0.92, 1, 0.3);
+        if (!vaporous) { condensed = false; vapourColour(); }
         vaporous = true;
         vapour("rising");
     }
@@ -757,7 +779,11 @@ function stepObjects() {
         if (o.b.emit && o.landed && !o.frozen && !isBody(o)) drips.push(o);
     }
     var floating = tank.filter(isBody).length > 0;
-    if (floating) out("fc", "poses");  // answered at once through pose()
+    if (floating) {
+        unheard++;
+        out("fc", "poses");            // answered through pose()
+        if (unheard > 30) staticOnly();
+    }
     stepMelting();                     // runs after the pour macros, so it wins the stream while it lasts
     if (falling) sendPrims();          // prims carry the present spin angle, so resending keeps them in step
     for (i = 0; i < tank.length; i++) {
@@ -984,6 +1010,7 @@ function dice(key) {
 function ctl(key, value) {
     if (muted || !live) return;          // our own values echoing back from the patch
     if (DROPKEYS[key]) { dropper[DROPKEYS[key]] = key === "dsize" ? Math.max(0.4, Math.min(2.2, value)) : value; return; }
+    if (key === "opv") { vapourAlpha = Math.max(0.02, Math.min(1, value)); vapourColour(); return; }
     if (key === "dflip") { flipTex = value ? 1 : 0; drawTank(); return; }
     if (key === "fxdur") { effect.dur = Math.max(0.5, value); return; }
     if (key === "fxamt") { effect.amount = Math.max(20, value); return; }

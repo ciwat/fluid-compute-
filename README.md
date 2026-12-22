@@ -352,6 +352,7 @@ render until it condenses.
   Needs the external with the `bodypart` / `bodymake` / `poses` messages.
 - Textures: a GLB's base colour image (PNG or JPEG) is copied to `fc_texture_<name>` beside the patch and
   drawn on the model. One texture per model. `flip texture` turns it over if it lands upside down.
+- `PARTICLE OPACITY`: one slider each for fluids A, B, C (models and liquid surface) and the vapour.
 - The hand is sent every frame on its own ghost (index 1), so restarts, agitator changes and timeline
   events no longer switch it off. It stays on until `hand off`, and its pad covers the container.
 
