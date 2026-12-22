@@ -2926,6 +2926,230 @@
       },
       {
         "box": {
+          "id": "c-ex",
+          "maxclass": "comment",
+          "patching_rect": [
+            800.0,
+            1702.0,
+            70.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "brightness"
+        }
+      },
+      {
+        "box": {
+          "id": "expo",
+          "maxclass": "flonum",
+          "patching_rect": [
+            872.0,
+            1700.0,
+            60.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "bang"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "expoP",
+          "maxclass": "newobj",
+          "patching_rect": [
+            940.0,
+            1700.0,
+            140.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend param exposure"
+        }
+      },
+      {
+        "box": {
+          "id": "c-sh2",
+          "maxclass": "comment",
+          "patching_rect": [
+            1090.0,
+            1702.0,
+            40.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "shine"
+        }
+      },
+      {
+        "box": {
+          "id": "shin",
+          "maxclass": "flonum",
+          "patching_rect": [
+            1132.0,
+            1700.0,
+            60.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "bang"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "shinP",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1200.0,
+            1700.0,
+            125.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend param shine"
+        }
+      },
+      {
+        "box": {
+          "id": "c-vw",
+          "maxclass": "comment",
+          "patching_rect": [
+            1340.0,
+            1702.0,
+            80.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "surface view"
+        }
+      },
+      {
+        "box": {
+          "id": "viewm",
+          "maxclass": "umenu",
+          "patching_rect": [
+            1425.0,
+            1700.0,
+            110.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 3,
+          "outlettype": [
+            "int",
+            "",
+            ""
+          ],
+          "items": [
+            "shaded",
+            ",",
+            "flat color",
+            ",",
+            "depth",
+            ",",
+            "normals",
+            ",",
+            "thickness"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "viewP",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1545.0,
+            1700.0,
+            120.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend param view"
+        }
+      },
+      {
+        "box": {
+          "id": "lb3",
+          "maxclass": "newobj",
+          "patching_rect": [
+            800.0,
+            1672.0,
+            60.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "loadbang"
+        }
+      },
+      {
+        "box": {
+          "id": "ex0",
+          "maxclass": "message",
+          "patching_rect": [
+            870.0,
+            1672.0,
+            34.0,
+            22.0
+          ],
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "0.9",
+          "linecount": 1
+        }
+      },
+      {
+        "box": {
+          "id": "sh0",
+          "maxclass": "message",
+          "patching_rect": [
+            1132.0,
+            1672.0,
+            34.0,
+            22.0
+          ],
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "0.5",
+          "linecount": 1
+        }
+      },
+      {
+        "box": {
           "id": "c-sf",
           "maxclass": "comment",
           "patching_rect": [
@@ -8101,6 +8325,126 @@
           ],
           "destination": [
             "anyP",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "expo",
+            0
+          ],
+          "destination": [
+            "expoP",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "expoP",
+            0
+          ],
+          "destination": [
+            "shade",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "shin",
+            0
+          ],
+          "destination": [
+            "shinP",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "shinP",
+            0
+          ],
+          "destination": [
+            "shade",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "viewm",
+            0
+          ],
+          "destination": [
+            "viewP",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "viewP",
+            0
+          ],
+          "destination": [
+            "shade",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "lb3",
+            0
+          ],
+          "destination": [
+            "ex0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "ex0",
+            0
+          ],
+          "destination": [
+            "expo",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "lb3",
+            0
+          ],
+          "destination": [
+            "sh0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "sh0",
+            0
+          ],
+          "destination": [
+            "shin",
             0
           ]
         }

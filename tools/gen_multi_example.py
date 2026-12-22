@@ -131,6 +131,19 @@ obj("any", "> 0.", 570, 1700, 45, 2, 1)
 obj("anyP", "prepend enable", 680, 1700, 95)
 wire("surf", 0, "surfP", 0); wire("surfP", 0, "shade", 0); wire("surf", 0, "sum", 0); wire("sum", 0, "any", 0); wire("any", 0, "anyP", 0)
 
+com("c-ex", "brightness", 800, 1702, 70); num("expo", 872, 1700)
+obj("expoP", "prepend param exposure", 940, 1700, 140)
+com("c-sh2", "shine", 1090, 1702, 40); num("shin", 1132, 1700)
+obj("shinP", "prepend param shine", 1200, 1700, 125)
+com("c-vw", "surface view", 1340, 1702, 80)
+box("viewm", "umenu", None, [1425, 1700, 110, 22], 1, 3, ["int", "", ""],
+    items=["shaded", ",", "flat color", ",", "depth", ",", "normals", ",", "thickness"], parameter_enable=0)
+obj("viewP", "prepend param view", 1545, 1700, 120)
+for a, b in (("expo", "expoP"), ("shin", "shinP"), ("viewm", "viewP")):
+    wire(a, 0, b, 0); wire(b, 0, "shade", 0)
+obj("lb3", "loadbang", 800, 1672, 60); msg("ex0", "0.9", 870, 1672, 34); msg("sh0", "0.5", 1132, 1672, 34)
+wire("lb3", 0, "ex0", 0); wire("ex0", 0, "expo", 0); wire("lb3", 0, "sh0", 0); wire("sh0", 0, "shin", 0)
+
 # --- liquid surfaces: one depth capture per fluid, shared thickness, one composite pass ------------
 CAM = "@position 0. 1.2 6. @lookat 0. -0.6 0."
 com("c-sf", "6. surface passes: particle depth per fluid (blurred), thickness in one image (red, green, blue = A, B, C)", 20, 1740, 700)
