@@ -117,7 +117,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, dt 0.0166, param substeps 6, bounds -2.5 2.5, reset, objects 40, shapes 3, param object_shapes 1, param object_density 0.5, param viscosity 200., param object_scale 0.18, shape_offset 0 0. 0. 0., grid 1, gridsize 48 48 48, info"
+     "text": "backend gpu, dt 0.02, param substeps 3, bounds -2.5 2.5, reset, objects 40, shapes 3, param object_shapes 1, param object_density 0.5, param viscosity 200., param object_scale 0.18, shape_offset 0 0. 0. 0., grid 1, gridsize 48 48 48, info"
     }
    },
    {
@@ -1666,7 +1666,7 @@
      "id": "dir",
      "maxclass": "newobj",
      "numinlets": 1,
-     "numoutlets": 4,
+     "numoutlets": 5,
      "patching_rect": [
       90,
       1214,
@@ -1674,6 +1674,7 @@
       22
      ],
      "outlettype": [
+      "",
       "",
       "",
       "",
@@ -2306,6 +2307,22 @@
    },
    {
     "box": {
+     "id": "looks",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      1080,
+      1423,
+      70,
+      22
+     ],
+     "outlettype": [],
+     "text": "s fcs_look"
+    }
+   },
+   {
+    "box": {
      "id": "sc-h",
      "maxclass": "comment",
      "numinlets": 1,
@@ -2441,7 +2458,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, stir 0.3 1.2 1.5"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., stir 0.3 1.2 1.5"
     }
    },
    {
@@ -2493,7 +2510,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
     }
    },
    {
@@ -2565,7 +2582,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, stir 0.3 1.2 1.5"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., stir 0.3 1.2 1.5"
     }
    },
    {
@@ -2617,7 +2634,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 150., param flow_index 0.4, param visc_min 0.05, param visc_max 4., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 150., param flow_index 0.4, param visc_min 0.05, param visc_max 4., param substeps 6, reset"
     }
    },
    {
@@ -2689,7 +2706,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, stir 0.3 1.2 1.5"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., stir 0.3 1.2 1.5"
     }
    },
    {
@@ -2741,7 +2758,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 30., param flow_index 2.2, param visc_min 1., param visc_max 40., param substeps 12, reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 30., param flow_index 2.2, param visc_min 1., param visc_max 40., param substeps 12, reset"
     }
    },
    {
@@ -2813,7 +2830,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, rock 14 3.2, cam orbit 12 9 2"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., rock 14 3.2, cam orbit 12 9 2"
     }
    },
    {
@@ -2865,7 +2882,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
     }
    },
    {
@@ -2937,7 +2954,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, rock 30 5, cam path 5"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., rock 30 5, cam path 5"
     }
    },
    {
@@ -2989,7 +3006,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
     }
    },
    {
@@ -3062,7 +3079,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, cam orbit 10 8 2"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., cam orbit 10 8 2"
     }
    },
    {
@@ -3114,7 +3131,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 200., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 200., reset"
     }
    },
    {
@@ -3241,7 +3258,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, cam orbit 10 8 2"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., cam orbit 10 8 2"
     }
    },
    {
@@ -3293,7 +3310,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 30., param flow_index 2.2, param visc_min 1., param visc_max 40., param substeps 12, reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 30., param flow_index 2.2, param visc_min 1., param visc_max 40., param substeps 12, reset"
     }
    },
    {
@@ -3420,7 +3437,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, cam path 3"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., cam path 3"
     }
    },
    {
@@ -3472,7 +3489,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 20., reset"
     }
    },
    {
@@ -3599,7 +3616,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, cam orbit 8 9 2"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., cam orbit 8 9 2"
     }
    },
    {
@@ -3651,7 +3668,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 200., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 200., reset"
     }
    },
    {
@@ -3780,7 +3797,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, cam path 4"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., cam path 4"
     }
    },
    {
@@ -3832,7 +3849,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 150., param flow_index 0.4, param visc_min 0.05, param visc_max 4., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 150., param flow_index 0.4, param visc_min 0.05, param visc_max 4., param substeps 6, reset"
     }
    },
    {
@@ -4066,7 +4083,7 @@
      "outlettype": [
       ""
      ],
-     "text": "stir off, rock off, cam static, stir 0.45 0.9 0.6, cam orbit 6 8 3"
+     "text": "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., stir 0.45 0.9 0.6, cam orbit 6 8 3"
     }
    },
    {
@@ -4118,7 +4135,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 400., reset"
+     "text": "backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1, param viscosity 400., reset"
     }
    },
    {
@@ -5371,6 +5388,18 @@
      ],
      "destination": [
       "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "dir",
+      4
+     ],
+     "destination": [
+      "iso",
       0
      ]
     }

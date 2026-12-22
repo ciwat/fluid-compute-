@@ -35,12 +35,13 @@ Y = bottom + 30
 com("c-dir", "Director (fc_director.js, next to this patch): camera, stirring rod and rocking. It runs before every simulation step.", [20, Y, 900, 20])
 Y += 25
 obj("tbb", "t b b", [20, Y, 50, 22], 1, 2, ["bang", "bang"])
-obj("dir", "js fc_director.js", [90, Y, 130, 22], 1, 4, [""] * 4)
+obj("dir", "js fc_director.js", [90, Y, 130, 22], 1, 5, [""] * 5)
 wire("qm", 0, "tbb", 0); wire("tbb", 1, "dir", 0); wire("tbb", 0, "fc", 0)
 for cam in ("camW", "camP", "camO", "camT"):
     wire("dir", 0, cam, 0)
 wire("dir", 1, "shade", 0)
 wire("dir", 2, "fc", 0)
+wire("dir", 4, "iso", 0)
 ROD = "@shape cylinder @dim 24 4 @automatic 0 @rotatexyz 0. 0. 90. @scale 2.5 0.3 0.3 @enable 0"
 obj("rod", f"jit.gl.gridshape {W} {ROD} @lighting_enable 1 @color 0.8 0.8 0.85 1.", [240, Y, 620, 22], 1, 2, ["jit_matrix", ""])
 obj("rodD", f"jit.gl.gridshape fcs_o {ROD} @shader fcs_sh_o", [880, Y, 560, 22], 1, 2, ["jit_matrix", ""])
@@ -84,11 +85,11 @@ for i, (name, (water, absorb, zen, hor, iso, back, shine)) in enumerate(LOOKS.it
 Y += 30 + 28 * len(LOOKS) + 20
 
 # --- scenes -----------------------------------------------------------------------------------
-BASE = ("backend gpu, clearbodies, pour off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, "
+BASE = ("backend gpu, clearbodies, pour off, ghost off, well off, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, "
         "param wall_boundary 1, param flow_index 1., param visc_min 0.1, param visc_max 10., param shear_ref 5., grid 1")
 WATER = "param viscosity 20."
 CALM = "param viscosity 200."
-PAINT = "param viscosity 150., param flow_index 0.4, param visc_min 0.05, param visc_max 4."
+PAINT = "param viscosity 150., param flow_index 0.4, param visc_min 0.05, param visc_max 4., param substeps 6"
 OOB = "param viscosity 30., param flow_index 2.2, param visc_min 1., param visc_max 40., param substeps 12"
 STIR = "stir 0.3 1.2 1.5"
 DROP = "body sphere 0.35 0. 1.5 0. 3. 1"
@@ -108,36 +109,43 @@ scenes = [
   [(4000, "fc", "pour -2. 1.5 -0.8 2.2 0. 0.6 0.26"), (10000, "fc", "pour 2. 1.5 0.8 -2.2 0. -0.6 0.26"), (18000, "fc", "pour off")]),
  ("11. lava: slow, thick, lit from the orbit", "param viscosity 400.", "stir 0.45 0.9 0.6, cam orbit 6 8 3", "lava", []),
 ]
-com("sc-h", "Scenes: click a button. Each one resets the fluid, sets the camera and tools, and picks a look. [stop] cancels pending timers.", [20, Y, 900, 20])
-msg("stopm", "stop", [940, Y, 40, 22])
-obj("stops", "s fcs_stop", [990, Y, 70, 22], 1, 0, [])
-obj("stopr", "r fcs_stop", [1070, Y, 70, 22], 0, 1, [""])
-wire("stopm", 0, "stops", 0)
-y = Y + 30
-for i, (label, fluid, director, look, follow) in enumerate(scenes):
-    com(f"sc{i}-l", label, [20, y, 250, 22])
-    box(f"sc{i}-b", "button", None, [275, y, 24, 24], 1, 1, ["bang"])
-    n = len(follow)
-    # right to left: stop timers, director, look, fluid, then arm the timers
-    obj(f"sc{i}-t", "t " + "b " * (n + 4), [310, y, 100, 22], 1, n + 4, ["bang"] * (n + 4))
-    wire(f"sc{i}-b", 0, f"sc{i}-t", 0)
-    msg(f"sc{i}-s", "stir off, rock off, cam static, " + director, [420, y, 380, 22])
-    msg(f"sc{i}-k", look, [810, y, 60, 22])
-    obj(f"sc{i}-ks", "s fcs_look", [880, y, 70, 22], 1, 0, [])
-    msg(f"sc{i}-m", f"{BASE}, {fluid}, reset", [420, y + 26, 900, 22])
-    wire(f"sc{i}-t", n + 3, "stopm", 0)
-    wire(f"sc{i}-t", n + 2, f"sc{i}-s", 0); wire(f"sc{i}-s", 0, "dir", 0)
-    wire(f"sc{i}-t", n + 1, f"sc{i}-k", 0); wire(f"sc{i}-k", 0, f"sc{i}-ks", 0)
-    wire(f"sc{i}-t", n, f"sc{i}-m", 0); wire(f"sc{i}-m", 0, "fc", 0)
-    for k, (ms, dest, text) in enumerate(follow):
-        yy = y + 52 + 26 * k
-        obj(f"sc{i}-d{k}", f"delay {ms}", [420, yy, 80, 22], 2, 1, ["bang"])
-        obj(f"sc{i}-q{k}", "deferlow", [510, yy, 60, 22], 1, 1, [""])
-        msg(f"sc{i}-f{k}", text, [580, yy, 740, 22])
-        wire(f"sc{i}-t", k, f"sc{i}-d{k}", 0); wire("stopr", 0, f"sc{i}-d{k}", 0)
-        wire(f"sc{i}-d{k}", 0, f"sc{i}-q{k}", 0); wire(f"sc{i}-q{k}", 0, f"sc{i}-f{k}", 0)
-        wire(f"sc{i}-f{k}", 0, dest, 0)
-    y += 62 + 26 * len(follow)
+# every scene starts from the same director state
+DIR_RESET = "stir off, rock off, dance off, hand off, breathe off, level 0.5, cam static, aim 0. -1. 0., "
+obj("looks", "s fcs_look", [1080, Y - 25, 70, 22], 1, 0, [])
+
+def add_scenes(scenes, Y):
+    com("sc-h", "Scenes: click a button. Each one resets the fluid, sets the camera and tools, and picks a look. [stop] cancels pending timers.", [20, Y, 900, 20])
+    msg("stopm", "stop", [940, Y, 40, 22])
+    obj("stops", "s fcs_stop", [990, Y, 70, 22], 1, 0, [])
+    obj("stopr", "r fcs_stop", [1070, Y, 70, 22], 0, 1, [""])
+    wire("stopm", 0, "stops", 0)
+    y = Y + 30
+    for i, (label, fluid, director, look, follow) in enumerate(scenes):
+        com(f"sc{i}-l", label, [20, y, 250, 22])
+        box(f"sc{i}-b", "button", None, [275, y, 24, 24], 1, 1, ["bang"])
+        n = len(follow)
+        # right to left: stop timers, director, look, fluid, then arm the timers
+        obj(f"sc{i}-t", "t " + "b " * (n + 4), [310, y, 100, 22], 1, n + 4, ["bang"] * (n + 4))
+        wire(f"sc{i}-b", 0, f"sc{i}-t", 0)
+        msg(f"sc{i}-s", DIR_RESET + director, [420, y, 380, 22])
+        msg(f"sc{i}-k", look, [810, y, 60, 22])
+        obj(f"sc{i}-ks", "s fcs_look", [880, y, 70, 22], 1, 0, [])
+        msg(f"sc{i}-m", f"{BASE}, {fluid}, reset", [420, y + 26, 900, 22])
+        wire(f"sc{i}-t", n + 3, "stopm", 0)
+        wire(f"sc{i}-t", n + 2, f"sc{i}-s", 0); wire(f"sc{i}-s", 0, "dir", 0)
+        wire(f"sc{i}-t", n + 1, f"sc{i}-k", 0); wire(f"sc{i}-k", 0, f"sc{i}-ks", 0)
+        wire(f"sc{i}-t", n, f"sc{i}-m", 0); wire(f"sc{i}-m", 0, "fc", 0)
+        for k, (ms, dest, text) in enumerate(follow):
+            yy = y + 52 + 26 * k
+            obj(f"sc{i}-d{k}", f"delay {ms}", [420, yy, 80, 22], 2, 1, ["bang"])
+            obj(f"sc{i}-q{k}", "deferlow", [510, yy, 60, 22], 1, 1, [""])
+            msg(f"sc{i}-f{k}", text, [580, yy, 740, 22])
+            wire(f"sc{i}-t", k, f"sc{i}-d{k}", 0); wire("stopr", 0, f"sc{i}-d{k}", 0)
+            wire(f"sc{i}-d{k}", 0, f"sc{i}-q{k}", 0); wire(f"sc{i}-q{k}", 0, f"sc{i}-f{k}", 0)
+            wire(f"sc{i}-f{k}", 0, dest, 0)
+        y += 62 + 26 * len(follow)
+
+add_scenes(scenes, Y)
 
 pat = {"patcher": {"fileversion": 1,
     "appversion": {"major": 9, "minor": 0, "revision": 0, "architecture": "x64", "modernui": 1},

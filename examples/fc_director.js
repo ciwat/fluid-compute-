@@ -3,17 +3,22 @@
 //   bang                      advance one frame (send before banging fluid.compute)
 //   cam static|orbit [deg_per_s] [radius] [height]|path [seconds_per_leg]
 //   aim x y z                 point the camera looks at
-//   stir rod_radius orbit_radius rad_per_s   |  stir off
+//   stir rod_radius orbit_radius rad_per_s [hidden]   |  stir off
+//   dance size speed height   hidden sphere on a figure-eight   |  dance off
+//   hand u v (0..127, XY pad) / lift w (0..127 height)          |  hand off
+//   level v                   isosurface threshold
+//   breathe lo hi seconds     sweep that threshold              |  breathe off
 //   rock degrees period_seconds              |  rock off
-// outlets: 0 cameras, 1 SSF shade params, 2 fluid.compute, 3 rod drawing
+// outlets: 0 cameras, 1 SSF shade params, 2 fluid.compute, 3 rod drawing, 4 isosurface
 autowatch = 1;
-outlets = 4;
+outlets = 5;
 
-var DT = 0.0166;                 // matches "dt 0.0166" sent to fluid.compute
+var DT = 0.02;                   // matches "dt 0.02" sent to fluid.compute
 var mode = "static", time = 0, angle = 0;
 var speed = 15, radius = 9, height = 1, leg = 4;
 var target = [0, -1, 0];
-var rod = null, rocking = null;
+var rod = null, rocking = null, dancer = null, breath = null;
+var BALL = 0.5, handheight = -1.3, handat = null;
 // path keyframes: camera positions on a closed Catmull-Rom loop
 var keys = [[0, 0, 9], [6.5, 2, 6], [5, 5, 3], [0, 7, 5], [-6, 2.5, 5.5], [-4, -0.5, 7.5]];
 
@@ -33,7 +38,7 @@ function cam(name, a, b, c) {
 
 function aim(x, y, z) { target = [x, y, z]; send_camera(); }
 
-function stir(r, orbit, w) {
+function stir(r, orbit, w, hidden) {
     if (r === "off" || !(r > 0)) {
         rod = null;
         outlet(2, "stirrer", "off");
@@ -41,7 +46,7 @@ function stir(r, orbit, w) {
         return;
     }
     rod = { r: r, orbit: orbit === undefined ? 1.2 : orbit, w: w === undefined ? 1.5 : w, a: 0 };
-    outlet(3, "enable", 1);
+    outlet(3, "enable", hidden ? 0 : 1);
     outlet(3, "scale", 2.5, r, r);
 }
 
@@ -52,6 +57,37 @@ function rock(deg, period) {
         return;
     }
     rocking = { deg: deg, period: period > 0 ? period : 3, t: 0 };
+}
+
+function dance(size, speed, height) {
+    if (size === "off" || !(size > 0)) {
+        if (dancer) outlet(2, "ghost", 0, "off");
+        dancer = null;
+        return;
+    }
+    dancer = { size: size, speed: speed === undefined ? 1 : speed, height: height === undefined ? -1.2 : height, a: 0 };
+}
+
+function hand(u, v) {
+    if (u === "off") {
+        if (handat) outlet(2, "ghost", 0, "off");
+        handat = null;
+        return;
+    }
+    dance("off");
+    handat = [(u / 127 - 0.5) * 4, (0.5 - v / 127) * 4];
+    outlet(2, "ghost", 0, handat[0], handheight, handat[1], BALL);
+}
+
+function lift(w) {
+    handheight = -2.3 + 2.3 * w / 127;
+    if (handat) outlet(2, "ghost", 0, handat[0], handheight, handat[1], BALL);
+}
+
+function level(v) { outlet(4, "isolevel", v); }
+
+function breathe(lo, hi, period) {
+    breath = (lo === "off") ? null : { lo: lo, hi: hi, period: period > 0 ? period : 6, t: 0 };
 }
 
 function catmull(p0, p1, p2, p3, t) {
@@ -103,6 +139,15 @@ function bang() {
         var x = rod.orbit * Math.cos(rod.a), z = rod.orbit * Math.sin(rod.a);
         outlet(2, "stirrer", x, z, rod.r);
         outlet(3, "position", x, 0, z);
+    }
+    if (dancer) {
+        dancer.a += dancer.speed * DT;
+        var a = dancer.a, s = dancer.size;
+        outlet(2, "ghost", 0, s * Math.sin(a), dancer.height + 0.7 * Math.sin(3 * a), s * Math.sin(2 * a) / 1.5, BALL);
+    }
+    if (breath) {
+        breath.t += DT;
+        level(breath.lo + (breath.hi - breath.lo) * (0.5 - 0.5 * Math.cos(2 * Math.PI * breath.t / breath.period)));
     }
     if (rocking) {
         rocking.t += DT;

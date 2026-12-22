@@ -23,7 +23,7 @@ W = s.W                                # visible world: fcs_world
 DUCK = "duck.dae"
 
 # --- adapt the SSF patch -----------------------------------------------------------------
-SETUP = ("backend gpu, dt 0.0166, param substeps 6, bounds -2.5 2.5, reset, objects 40, shapes 3, "
+SETUP = ("backend gpu, dt 0.02, param substeps 3, bounds -2.5 2.5, reset, objects 40, shapes 3, "
          "param object_shapes 1, param object_density 0.5, param viscosity 200., param object_scale 0.18, "
          "shape_offset 0 0. 0. 0., grid 1, gridsize 48 48 48, info")
 for b in g.boxes:
@@ -135,7 +135,7 @@ wire("one", 0, "isoT", 0); wire("one", 0, "vpT", 0); wire("fa0", 0, "fa", 0)
 wire("lb", 0, "duckR", 0); wire("lb", 0, "depthR", 0)
 
 # --- scene panel -----------------------------------------------------------------------------
-BASE = ("clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., "
+BASE = ("clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., "
         "param wall_boundary 1, grid 1, backend %s")
 GPU = BASE % "gpu"
 scenes = [

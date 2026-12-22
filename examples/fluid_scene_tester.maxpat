@@ -117,7 +117,7 @@
      "outlettype": [
       ""
      ],
-     "text": "backend gpu, dt 0.0166, param substeps 6, bounds -2.5 2.5, reset, objects 40, shapes 3, param object_shapes 1, param object_density 0.5, param viscosity 200., param object_scale 0.18, shape_offset 0 0. 0. 0., grid 1, gridsize 48 48 48, info"
+     "text": "backend gpu, dt 0.02, param substeps 3, bounds -2.5 2.5, reset, objects 40, shapes 3, param object_shapes 1, param object_density 0.5, param viscosity 200., param object_scale 0.18, shape_offset 0 0. 0. 0., grid 1, gridsize 48 48 48, info"
     }
    },
    {
@@ -1813,7 +1813,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset, info"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset, info"
     }
    },
    {
@@ -1884,7 +1884,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -2009,7 +2009,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param wall_boundary 0, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param wall_boundary 0, reset"
     }
    },
    {
@@ -2136,7 +2136,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -2370,7 +2370,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -2550,7 +2550,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -2730,7 +2730,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, reset"
     }
    },
    {
@@ -2908,7 +2908,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param viscosity 0.05, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param viscosity 0.05, reset"
     }
    },
    {
@@ -2980,7 +2980,7 @@
      "outlettype": [
       ""
      ],
-     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.0166, param substeps 6, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param object_density 0.3, reset"
+     "text": "clearbodies, bounds -2.5 2.5, tilt 0. 0. 9.81, dt 0.02, param substeps 3, param viscosity 200., param wall_boundary 1, grid 1, backend gpu, param object_density 0.3, reset"
     }
    },
    {

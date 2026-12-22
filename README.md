@@ -240,3 +240,14 @@ oobleck resists and drags but does not jam into a true solid.
 `examples/fluid_play.maxpat` has scenes, looks and camera moves. `examples/fc_director.js` (keep it next
 to the patch) drives the orbit / path camera, rod and rocking, and passes the camera axes to
 `fc_ssf_shade.jxs` so normals, reflections and light stay correct as the camera moves.
+
+## Hidden shapes and the gravity well
+
+| Message | Effect |
+| --- | --- |
+| `ghost I X Y Z R` / `ghost I off` / `ghost off` | invisible sphere I (0-15). It glides to a new position, and a new one inflates gently |
+| `well X Y Z STRENGTH RADIUS [SWIRL]` / `well off` | extra pull toward a point, with mild drag; SWIRL turns the fluid about the vertical axis |
+
+Rigid bodies ignore both. For weightlessness use `tilt 0. 0. 0.001` (a magnitude of 0 keeps the current one).
+`examples/fluid_ideas.maxpat` collects scenes built on these. The solver caps `dt` at 0.02; the example
+scenes use `dt 0.02` with 3 substeps (more for paint and oobleck).
