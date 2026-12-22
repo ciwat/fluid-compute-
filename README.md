@@ -256,5 +256,7 @@ scenes use `dt 0.02` with 3 substeps (more for paint and oobleck).
 
 `models 1000 / 4000 / all 20000` draw that many fluid particles as the loaded model and hide the surface
 layers; `fluid back` returns to 40 floating models. `material_mode 1` shows the model's own colors,
-`material_mode 0` a flat tint. A custom shader on these needs Jitter's instanced-shader format, which is
-not used here.
+`material_mode 0` a flat tint.
+
+`targetname duck_morph` switches to a blendable copy (`examples/fc_morph.js`): `shape` 0 is a sphere and 1 the
+model; `texture` 0 is flat yellow and 1 the image loaded with `load texture image`.

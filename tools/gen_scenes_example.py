@@ -132,6 +132,60 @@ com("c-own", "model's own colors / flat yellow", [940, Y + 58, 250, 20])
 wire("own", 0, "duckV", 0); wire("flat", 0, "duckV", 0)
 Y += 90
 
+# --- blend the particle model: mesh toward a sphere, texture toward a flat color ----------------------
+# The mesh is reshaped once, before jit.gl.multiple copies it, so no custom shader is involved.
+com("c-bl", "Blend: click [targetname duck_morph], then drag the numbers. shape 0 = sphere, 1 = model. "
+    "texture 0 = flat yellow, 1 = the image you load.", [20, Y, 900, 20])
+Y += 25
+msg("t-morph", "targetname duck_morph", [20, Y, 160, 22]); wire("t-morph", 0, "duckM", 0)
+com("c-sh", "shape", [200, Y, 45, 20])
+box("sm", "flonum", None, [245, Y, 55, 22], 1, 2, ["", "bang"], parameter_enable=0)
+obj("smP", "prepend shape", [310, Y, 90, 22], 1, 1)
+obj("morph", "js fc_morph.js", [410, Y, 100, 22], 1, 1)
+obj("mm", f"jit.gl.mesh {W} @name duck_morph @draw_mode triangles @automatic 0 @lighting_enable 1 @texture fcs_morph_tex", [520, Y, 640, 22], 9, 2, ["", ""])
+wire("sm", 0, "smP", 0); wire("smP", 0, "morph", 0); wire("morph", 0, "mm", 0)
+Y += 30
+obj("msrc", f"jit.gl.model {W} @name morph_src @automatic 0 @matrixoutput 1 @concat_geometry 1", [520, Y, 500, 22], 1, 2, ["jit_matrix", ""])
+obj("mrd", "t b s", [20, Y, 45, 22], 1, 2, ["bang", ""])
+obj("mdl", "deferlow", [80, Y, 60, 22], 1, 1)
+wire("duckR", 0, "mrd", 0); wire("mrd", 1, "msrc", 0); wire("mrd", 0, "mdl", 0); wire("mdl", 0, "msrc", 0)
+wire("msrc", 0, "morph", 0)
+Y += 30
+com("c-tx", "texture", [20, Y, 55, 20])
+box("tm", "flonum", None, [80, Y, 55, 22], 1, 2, ["", "bang"], parameter_enable=0)
+obj("tmT", "t b b f", [145, Y, 55, 22], 1, 3, ["bang", "bang", "float"])
+obj("tmI", "!- 1.", [210, Y, 45, 22], 2, 1)
+msg("tmX", "xfade $1", [265, Y, 65, 22])
+obj("mflat", "jit.matrix fcs_morph_flat 4 char 256 256", [340, Y, 240, 22], 1, 2, ["jit_matrix", ""])
+obj("img", "jit.matrix fcs_morph_img 4 char 256 256", [590, Y, 240, 22], 1, 2, ["jit_matrix", ""])
+Y += 30
+obj("xf", "jit.xfade", [340, Y, 70, 22], 2, 2, ["jit_matrix", ""])
+obj("mtex", f"jit.gl.texture {W} @name fcs_morph_tex @rectangle 0", [420, Y, 330, 22], 1, 2, ["jit_gl_texture", ""])
+wire("tm", 0, "tmT", 0); wire("tmT", 2, "tmI", 0); wire("tmI", 0, "tmX", 0); wire("tmX", 0, "xf", 0)
+wire("tmT", 1, "mflat", 0); wire("mflat", 0, "xf", 1); wire("tmT", 0, "img", 0); wire("img", 0, "xf", 0)
+wire("xf", 0, "mtex", 0)
+Y += 30
+box("om", "button", None, [20, Y, 24, 24], 1, 1, ["bang"], parameter_enable=0)
+com("c-om", "load model", [48, Y, 80, 20])
+obj("omD", "opendialog", [130, Y, 75, 22], 1, 2, ["", "bang"])
+obj("omP", "prepend read", [215, Y, 85, 22], 1, 1)
+box("oi", "button", None, [340, Y, 24, 24], 1, 1, ["bang"], parameter_enable=0)
+com("c-oi", "load texture image", [368, Y, 120, 20])
+obj("oiD", "opendialog", [490, Y, 75, 22], 1, 2, ["", "bang"])
+obj("oiT", "t b s", [575, Y, 45, 22], 1, 2, ["bang", ""])
+obj("oiP", "prepend importmovie", [630, Y, 130, 22], 1, 1)
+wire("om", 0, "omD", 0); wire("omD", 0, "omP", 0); wire("omP", 0, "duckV", 0); wire("omP", 0, "mrd", 0)
+wire("oi", 0, "oiD", 0); wire("oiD", 0, "oiT", 0); wire("oiT", 1, "oiP", 0); wire("oiP", 0, "img", 0)
+wire("oiT", 0, "tm", 0)
+Y += 32
+obj("blb", "loadbang", [20, Y, 60, 22], 1, 1, ["bang"])
+obj("blt", "t b b b", [90, Y, 55, 22], 1, 3, ["bang", "bang", "bang"])
+msg("fill", "setall 255 255 216 38", [155, Y, 140, 22])
+msg("sm1", "1.", [305, Y, 30, 22]); msg("tm0", "0.", [345, Y, 30, 22])
+wire("blb", 0, "blt", 0); wire("blt", 2, "fill", 0); wire("fill", 0, "mflat", 0); wire("fill", 0, "img", 0)
+wire("blt", 1, "sm1", 0); wire("sm1", 0, "sm", 0); wire("blt", 0, "tm0", 0); wire("tm0", 0, "tm", 0)
+Y += 40
+
 # --- isosurface + SSF overlay --------------------------------------------------------------
 Y += 36
 com("c-iso", "Surface: the isosurface mesh (density grid, outlet 4) with the screen-space fluid blended over it. "
