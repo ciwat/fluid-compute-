@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Builds examples/fluid_builder.maxpat: the scene builder. It takes the rendering and controls of
+fluid_combo and puts a presentation-view panel in front, driven by examples/fc_builder.js.
+
+  python3 tools/gen_compounds.py && python3 tools/gen_builder_example.py
+"""
+import json, pathlib, re, sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import gen_combo_example as c
+
+m = c.m
+box, obj, msg, com, wire, num = m.box, m.obj, m.msg, m.com, m.wire, m.num
+
+# --- strip the fixed scene buttons of fluid_combo ---------------------------------------------------
+OLD = re.compile(r"^(c\d+[a-z]?\d?|halt[sr]?|c-sc|br1|br0|c-br|c-tl|tl[1-3]|cm\d)$")
+m.boxes[:] = [b for b in m.boxes if not OLD.match(b["box"]["id"])]
+m.lines[:] = [l for l in m.lines if not (OLD.match(l["patchline"]["source"][0]) or OLD.match(l["patchline"]["destination"][0]))]
+# everything else moves down, out of the panel's way in patching view
+for b in m.boxes:
+    b["box"]["patching_rect"][1] += 900.0
+B = {b["box"]["id"]: b["box"] for b in m.boxes}
+B["title"]["text"] = "fluid_builder: scene builder (presentation view). Rendering and solver objects are below."
+
+
+def show(i, x, y, w, h=22):
+    """Put an existing box on the panel."""
+    B.setdefault(i, {b["box"]["id"]: b["box"] for b in m.boxes}.get(i))
+    B[i].update(presentation=1, presentation_rect=[float(x), float(y), float(w), float(h)])
+
+
+def new(i, x, y, w, h=22):
+    B.update({b["box"]["id"]: b["box"] for b in m.boxes[-1:]})
+    show(i, x, y, w, h)
+    B[i]["patching_rect"] = [float(x), float(y), float(w), float(h)]
+
+
+def label(i, text, x, y, w):
+    com(i, text, 0, 0, w); new(i, x, y, w, 20)
+
+
+B.update({b["box"]["id"]: b["box"] for b in m.boxes})
+
+# --- the script and its router ------------------------------------------------------------------------
+DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "m", "g", "d") for k in range(3)]
+         + ["isoT", "isoA", "isoL", "isoR", "isoGn", "isoB", "blendm", "isoD", "isoW"]
+         + [f"{p}{k}" for p in ("mC", "mL", "mM") for k in range(3)]
+         + ["mFill", "mSize", "mAg", "mFo", "mGr", "mPo", "mBo", "mCam", "mIso", "mN", "mScene"])
+obj("js", "js fc_builder.js", 20, 760, 130, 1, 1)
+obj("rt", "route " + " ".join(DESTS), 20, 800, 1800, 1, len(DESTS) + 1)
+wire("js", 0, "rt", 0)
+for n, d in enumerate(DESTS):
+    target = "vp" if d == "" else d
+    if d in ("fc", "dir", "shade", "sep") or re.match(r"^(u|lk|sf|m|g|d)\d$", d) or d.startswith("iso") or d == "blendm":
+        wire("rt", n, target, 0)
+obj("lbj", "loadbang", 200, 730, 60); obj("dly", "del 800", 200, 760, 55, 2, 1); msg("ini", "init", 270, 760, 40)
+wire("lbj", 0, "dly", 0); wire("dly", 0, "ini", 0); wire("ini", 0, "js", 0)
+# one clock: director, then the builder's movement macros, then the solver
+m.lines[:] = [l for l in m.lines if l["patchline"]["source"][0] != "tbb"]
+B["tbb"].update(text="t b b b", numoutlets=3, outlettype=["bang"] * 3)
+wire("tbb", 2, "dir", 0); wire("tbb", 1, "js", 0); wire("tbb", 0, "fc", 0)
+
+_n = [0]
+
+
+def nid(p):
+    _n[0] += 1
+    return f"{p}_{_n[0]}"
+
+
+def menu(dest, key, x, y, w):
+    """A umenu filled by the script; choosing an item sends [pick key index]."""
+    box(dest, "umenu", None, [0, 0, w, 22], 1, 3, ["int", "", ""], parameter_enable=0); new(dest, x, y, w)
+    i = nid("pk"); obj(i, f"prepend pick {key}" if key else "prepend recall", x, 700, 110)
+    wire("rt", DESTS.index(dest), dest, 0); wire(dest, 0, i, 0); wire(i, 0, "js", 0)
+
+
+def button(text, message, x, y, w):
+    b = nid("tb"); box(b, "textbutton", text, [0, 0, w, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, x, y, w)
+    i = nid("tm"); msg(i, message, x, 730, max(40, 7 * len(message)))
+    wire(b, 0, i, 0); wire(i, 0, "js", 0)
+    return b
+
+
+def feed(src, key):
+    i = nid("fd"); obj(i, f"prepend ctl {key}", 0, 670, 120); wire(src, 0, i, 0); wire(i, 0, "js", 0)
+
+
+# --- panel: top rows --------------------------------------------------------------------------------
+show("run", 10, 10, 26, 26); label("h-run", "run", 40, 13, 30)
+button("restart fluid", "restart", 80, 12, 90)
+button("ROLL EVERYTHING", "dice all", 180, 12, 140)
+button("roll movement", "dice movement", 328, 12, 110)
+button("roll looks", "dice looks", 444, 12, 90)
+label("h-sc", "scene", 560, 13, 40)
+menu("mScene", None, 605, 12, 180)
+box("name", "textedit", "my scene", [0, 0, 170, 22], 1, 4, ["", "int", "", ""], keymode=1); new("name", 795, 12, 170)
+b = nid("sv"); box(b, "textbutton", "save as", [0, 0, 70, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, 972, 12, 70)
+obj("rtx", "route text", 795, 670, 70, 1, 2); obj("psv", "prepend keep", 875, 670, 85); obj("svb", "t b", 970, 670, 30, 1, 1)
+wire(b, 0, "svb", 0); wire("svb", 0, "name", 0); wire("name", 0, "rtx", 0); wire("rtx", 0, "psv", 0); wire("psv", 0, "js", 0)
+button("delete", "forget", 1048, 12, 60)
+
+label("h-n", "fluids", 10, 48, 45); menu("mN", "count", 58, 47, 110)
+label("h-fl", "fill", 190, 48, 25); menu("mFill", "fill", 218, 47, 100); button("roll", "dice fill", 322, 47, 40)
+label("h-sp", "separation", 390, 48, 70); show("sep", 464, 47, 55); feed("sep", "separation")
+label("h-sz", "particle size", 545, 48, 80); menu("mSize", "size", 628, 47, 90); button("roll", "dice size", 722, 47, 40)
+
+# --- panel: one column per fluid ----------------------------------------------------------------------
+for k, name in enumerate("ABC"):
+    x = 10 + 390 * k
+    label(f"h-f{k}", f"FLUID {name}", x, 84, 80)
+    show(f"sf{k}", x + 300, 82, 22, 22); label(f"h-lq{k}", "liquid", x + 325, 84, 45); feed(f"sf{k}", f"liquid{k}")
+    label(f"h-c{k}", "compound", x, 111, 68); menu(f"mC{k}", f"compound{k}", x + 70, 110, 190)
+    button("roll", f"dice compound{k}", x + 264, 110, 40); button("invent", f"dice invent{k}", x + 308, 110, 62)
+    label(f"h-l{k}", "look", x, 137, 68); menu(f"mL{k}", f"look{k}", x + 70, 136, 190)
+    button("roll", f"dice look{k}", x + 264, 136, 40)
+    label(f"h-m{k}", "model", x, 163, 68); menu(f"mM{k}", f"model{k}", x + 70, 162, 190)
+    button("roll", f"dice model{k}", x + 264, 162, 40); show(f"o{k}", x + 308, 162, 22, 22)
+    label(f"h-o{k}", "file", x + 332, 163, 34)
+    i = nid("mf"); obj(i, f"prepend modelfile {k}", 0, 640, 130); wire(f"od{k}", 0, i, 0); wire(i, 0, "js", 0)
+    for j, (title, key) in enumerate((("density", "density"), ("viscosity", "viscosity"), ("flow", "flow"))):
+        label(f"h-v{k}{j}", title, x + 122 * j, 190, 62); show(f"v{k}{j}", x + 62 + 122 * j, 189, 52)
+        feed(f"v{k}{j}", f"{key}{k}")
+    for j, (title, key) in enumerate((("red", "r"), ("green", "g"), ("blue", "b"), ("opacity", "op"), ("metal", "metal"),
+                                      ("rough", "rough"), ("glow", "glow"))):
+        label(f"h-l{k}{j}", title, x + 53 * j, 214, 52); show(f"l{k}{j}", x + 53 * j, 236, 50)
+        feed(f"l{k}{j}", f"{key}{k}")
+
+# --- panel: movement ----------------------------------------------------------------------------------
+label("h-mv", "MOVEMENT", 10, 270, 90)
+for j, (title, dest, key) in enumerate((("agitator", "mAg", "agitator"), ("force", "mFo", "force"), ("gravity", "mGr", "gravity"),
+                                        ("pour", "mPo", "pour"), ("bodies", "mBo", "bodies"), ("camera", "mCam", "camera"))):
+    x = 10 + 190 * j
+    label(f"h-{dest}", title, x, 292, 80); menu(dest, key, x, 312, 135); button("roll", f"dice {key}", x + 139, 312, 40)
+
+# --- panel: isosurface and surfaces -------------------------------------------------------------------
+label("h-is", "ISOSURFACE", 10, 350, 100)
+menu("mIso", "iso", 10, 390, 100); button("roll", "dice iso", 114, 390, 40); label("h-ip", "preset", 10, 370, 60)
+label("h-ish", "show", 170, 370, 40); show("isoT", 176, 390, 22, 22)
+label("h-ib", "blend", 215, 370, 50); show("blendm", 215, 390, 100)
+for j, (title, i_) in enumerate((("opacity", "isoA"), ("level", "isoL"), ("red", "isoR"), ("green", "isoGn"), ("blue", "isoB"))):
+    label(f"h-{i_}", title, 330 + 62 * j, 370, 55); show(i_, 330 + 62 * j, 390, 55)
+label("h-isd", "depth", 645, 370, 45); show("isoD", 652, 390, 22, 22)
+label("h-isw", "wire", 695, 370, 40); show("isoW", 700, 390, 22, 22)
+for k, i_ in enumerate(("isoT", "isoA", "isoL", "isoR", "isoGn", "isoB", "blendm", "isoD", "isoW")):
+    if i_ != "isoT":
+        feed(i_, i_)
+label("h-ls", "LIQUID SURFACES", 760, 350, 130)
+label("h-bx", "brightness", 760, 370, 70); show("expo", 760, 390, 60)
+label("h-sn", "shine", 835, 370, 50); show("shin", 835, 390, 60)
+label("h-vw", "view", 910, 370, 40); show("viewm", 910, 390, 100)
+
+# --- panel: hand --------------------------------------------------------------------------------------
+label("h-hd", "HAND (drag in the pad)", 1190, 48, 170)
+show("pad", 1190, 70, 140, 140); label("h-lift", "lift", 1190, 218, 30); show("lf", 1225, 217, 55)
+show("tl0", 1190, 245, 70)
+
+panel = m.patch["patcher"]
+panel["openinpresentation"] = 1
+panel["rect"] = [40.0, 60.0, 1380.0, 500.0]
+
+if __name__ == "__main__":
+    out = pathlib.Path(__file__).resolve().parent.parent / "examples" / "fluid_builder.maxpat"
+    out.write_text(json.dumps(m.patch, indent=2) + "\n")
+    print("wrote", out.name, len(m.boxes), "boxes")
