@@ -80,10 +80,10 @@ CBUFFER_BEGIN
     float gEmitVx; float gEmitVy; float gEmitVz; float gEmitR;
     uint gEmitFirst; uint gEmitCount; uint gEmitSeq; float gEmitDt;
     float gWellX; float gWellY; float gWellZ; float gWellStrength;
-    float gWellRadius; float gWellSwirl; uint gGhostCount; uint gPadGhost;
+    float gWellRadius; float gWellSwirl; uint gGhostCount; uint gPropCount;
     float4 gGhostPos[16];  // xyz, radius
     float4 gGhostVel[16];
-    float gSeparation; uint gEmitPhase; uint gPadPhase0; uint gPadPhase1;
+    float gSeparation; uint gEmitPhase; float gPropMargin; uint gPadPhase1;
     float4 gPhase[4];  // density ratio, viscosity, flow index, unused
 CBUFFER_END
 
@@ -98,6 +98,78 @@ RWStructuredBuffer<Instance> gInst REG(u7);    // packed per-particle readback r
 // Read-only body data: per sample k, [4k..4k+3] = body-frame x, y, z and the body index;
 // then per body b, from 4*gSampleCount + 18b: inertia (9, row-major) and its inverse (9).
 StructuredBuffer<float>      gBodyData REG(t0);
+// Static props, 24 floats each: the layout of FluidProp.
+StructuredBuffer<float>      gProps REG(t1);
+
+// Repeats fluid_prop_distance().
+float PropDistance(uint o, float x, float y, float z) {
+    float rx = x - gProps[o + 0u]; float ry = y - gProps[o + 1u]; float rz = z - gProps[o + 2u];
+    float qx = -gProps[o + 4u]; float qy = -gProps[o + 5u]; float qz = -gProps[o + 6u]; float qw = gProps[o + 7u];
+    float tx = 2.0f * (qy * rz - qz * ry); float ty = 2.0f * (qz * rx - qx * rz); float tz = 2.0f * (qx * ry - qy * rx);
+    float px = rx + qw * tx + (qy * tz - qz * ty);
+    float py = ry + qw * ty + (qz * tx - qx * tz);
+    float pz = rz + qw * tz + (qx * ty - qy * tx);
+    uint kind = (uint)gProps[o + 3u];
+    float a = gProps[o + 8u]; float b = gProps[o + 9u]; float c = gProps[o + 10u]; float thick = gProps[o + 11u];
+    float radial = sqrt(px * px + pz * pz);
+    float result = 0.0f;
+    if (kind == 0u) {
+        result = sqrt(radial * radial + py * py) - a;
+    } else if (kind == 1u) {
+        float dx = abs(px) - a; float dy = abs(py) - b; float dz = abs(pz) - c;
+        float ox = max(dx, 0.0f); float oy = max(dy, 0.0f); float oz = max(dz, 0.0f);
+)HLSL"
+    R"HLSL(        result = sqrt(ox * ox + oy * oy + oz * oz) + min(max(dx, max(dy, dz)), 0.0f);
+    } else if (kind == 2u) {
+        float yy = py - clamp(py, -b, b);
+        result = sqrt(radial * radial + yy * yy) - a;
+    } else if (kind == 3u) {
+        float kx = c - a; float ky = 2.0f * b;
+        float cax = radial - min(radial, py < 0.0f ? a : c); float cay = abs(py) - b;
+        float t = clamp(((c - radial) * kx + (b - py) * ky) / max(kx * kx + ky * ky, 1.0e-9f), 0.0f, 1.0f);
+        float cbx = radial - c + kx * t; float cby = py - b + ky * t;
+        float side = (cbx < 0.0f && cay < 0.0f) ? -1.0f : 1.0f;
+        result = side * sqrt(min(cax * cax + cay * cay, cbx * cbx + cby * cby));
+    } else if (kind == 4u) {
+        float ex = c - a; float ey = 2.0f * b; float fx = radial - a; float fy = py + b;
+        float t = clamp((fx * ex + fy * ey) / max(ex * ex + ey * ey, 1.0e-9f), 0.0f, 1.0f);
+        float gx = fx - ex * t; float gy = fy - ey * t;
+        result = sqrt(gx * gx + gy * gy) - thick;
+    } else if (kind == 5u) {
+        float u = radial - a;
+        result = sqrt(u * u + py * py) - b;
+    } else if (kind == 6u) {
+        float u = radial - a;
+        if (py <= 0.0f) result = abs(sqrt(radial * radial + py * py) - a) - thick;
+        else result = sqrt(u * u + py * py) - thick;
+    } else {
+        float ux = px / a; float uy = py / b; float uz = pz / c;
+        float k0 = sqrt(ux * ux + uy * uy + uz * uz);
+        float vx = ux / a; float vy = uy / b; float vz = uz / c;
+        float k1 = sqrt(vx * vx + vy * vy + vz * vz);
+        if (k1 > 1.0e-6f) result = k0 * (k0 - 1.0f) / k1;
+        else result = -min(a, min(b, c));
+    }
+    return result;
+}
+
+bool PropNear(uint o, float x, float y, float z, float margin) {
+    float dx = x - gProps[o + 0u]; float dy = y - gProps[o + 1u]; float dz = z - gProps[o + 2u];
+    float r = gProps[o + 23u] + margin;
+    return dx * dx + dy * dy + dz * dz < r * r;
+}
+
+float4 PropNormal(uint o, float x, float y, float z) {
+    float e = 0.002f;
+    float nx = PropDistance(o, x + e, y, z) - PropDistance(o, x - e, y, z);
+    float ny = PropDistance(o, x, y + e, z) - PropDistance(o, x, y - e, z);
+    float nz = PropDistance(o, x, y, z + e) - PropDistance(o, x, y, z - e);
+    float len = sqrt(nx * nx + ny * ny + nz * nz);
+    float4 n;
+    n.x = 0.0f; n.y = 1.0f; n.z = 0.0f; n.w = 0.0f;
+    if (len > 1.0e-7f) { n.x = nx / len; n.y = ny / len; n.z = nz / len; }
+    return n;
+}
 
 // gFlags: bit 0 clamps negative pressure, bit 1 turns on the wall boundary terms.
 // WallDensityFraction / WallForceFactor repeat fluid_wall_density_fraction / fluid_wall_force_factor
@@ -130,8 +202,7 @@ KERNEL(CSEmit) {
     uint k = DTid.x;
     if (k >= gEmitCount || gFluidCount == 0u) return;
     uint i = (gEmitFirst + k) % gFluidCount;
-)HLSL"
-    R"HLSL(    float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
+    float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
     float inv = 1.0f / max(sqrt(vx * vx + vy * vy + vz * vz), 1.0e-6f);
     float dx = vx * inv; float dy = vy * inv; float dz = vz * inv;
     float ux = 0.0f; float uy = dz; float uz = -dy;
@@ -198,7 +269,8 @@ KERNEL(CSDensity) {
 
     uint seen[27];
     uint nseen = 0u;
-    float sum = 0.0f;
+)HLSL"
+    R"HLSL(    float sum = 0.0f;
     for (int dz = -1; dz <= 1; ++dz) {
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx) {
@@ -277,8 +349,7 @@ KERNEL(CSDensity) {
                             Particle pj = gA[j];
                             float rx = pi.px - pj.px;
                             float ry = pi.py - pj.py;
-)HLSL"
-    R"HLSL(                            float rz = pi.pz - pj.pz;
+                            float rz = pi.pz - pj.pz;
                             float r2 = rx * rx + ry * ry + rz * rz;
                             if (r2 > 1.0e-12f && r2 < gH2) {
                                 float d = sqrt(r2);
@@ -327,7 +398,8 @@ KERNEL(CSForce) {
     // density, so its pressure acceleration is scaled by 1/r (gravity is unscaled).
     float pmul = 1.0f;
     if (isObject) pmul = 1.0f / clamp(gR[i].densityRatio, 0.05f, 20.0f);
-    // With several fluids the phase's ratio applies instead, to pressure and viscosity alike.
+)HLSL"
+    R"HLSL(    // With several fluids the phase's ratio applies instead, to pressure and viscosity alike.
     bool mixed = (gFlags & 8u) != 0u && !isBody;
     uint phase = (gR[i].flags >> 8) & 3u;
     float vmul = 1.0f;
@@ -398,8 +470,7 @@ KERNEL(CSForce) {
     if ((gFlags & 2u) != 0u && pi.pressure > 0.0f) {
         // Pressure of the virtual fluid beyond each wall, mirrored from this particle.
         float pf = gRest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (gRest * gRest)) * vmul;
-)HLSL"
-    R"HLSL(        float dlo0 = pi.px - gBoundsMin; float dhi0 = gBoundsMax - pi.px;
+        float dlo0 = pi.px - gBoundsMin; float dhi0 = gBoundsMax - pi.px;
         float dlo1 = pi.py - gBoundsMin; float dhi1 = gBoundsMax - pi.py;
         float dlo2 = pi.pz - gBoundsMin; float dhi2 = gBoundsMax - pi.pz;
         if (dlo0 < gH) ax += pf * WallForceFactor(dlo0);
@@ -433,8 +504,26 @@ KERNEL(CSForce) {
         }
     }
 
+    for (uint s = 0u; s < gPropCount; ++s) {  // repeats fluid_prop_accel()
+        uint o = 24u * s;
+        float pull = gProps[o + 15u]; float swirl = gProps[o + 19u];
+        if (pull != 0.0f || swirl != 0.0f) {
+            float cx = pi.px - gProps[o + 0u]; float cy = pi.py - gProps[o + 1u]; float cz = pi.pz - gProps[o + 2u];
+            float d = sqrt(cx * cx + cy * cy + cz * cz);
+            float fade = 1.0f - d / 1.8f;
+            if (fade > 0.0f) {
+                float k = pull * fade / max(d, 0.3f);
+                float turn = swirl * fade / max(d, 0.3f);
+                ax += -k * cx + turn * cz - 1.5f * fade * pi.vx;
+                ay += -k * cy - 1.5f * fade * pi.vy;
+                az += -k * cz - turn * cx - 1.5f * fade * pi.vz;
+            }
+        }
+    }
+
     pi.vx += ax * gDt; pi.vy += ay * gDt; pi.vz += az * gDt;
-    float speed = sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz);
+)HLSL"
+    R"HLSL(    float speed = sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz);
     if (speed > gVmax) {
         float s = gVmax / speed;
         pi.vx *= s; pi.vy *= s; pi.vz *= s;
@@ -465,6 +554,24 @@ KERNEL(CSForce) {
             pi.px = gStirX + nx * gStirR; pi.pz = gStirZ + nz * gStirR;
             float vn = (pi.vx - gStirVx) * nx + (pi.vz - gStirVz) * nz;
             if (vn < 0.0f) { pi.vx -= vn * nx; pi.vz -= vn * nz; }
+        }
+    }
+    float margin = gPropMargin;
+    for (uint s = 0u; s < gPropCount; ++s) {  // repeats fluid_prop_push()
+        uint o = 24u * s;
+        if (PropNear(o, pi.px, pi.py, pi.pz, margin)) {
+            float d = PropDistance(o, pi.px, pi.py, pi.pz);
+            if (d < margin) {
+                float4 n = PropNormal(o, pi.px, pi.py, pi.pz);
+                pi.px += n.x * (margin - d); pi.py += n.y * (margin - d); pi.pz += n.z * (margin - d);
+                float ox = pi.px - gProps[o + 16u]; float oy = pi.py - gProps[o + 17u]; float oz = pi.pz - gProps[o + 18u];
+                float wx = gProps[o + 12u]; float wy = gProps[o + 13u]; float wz = gProps[o + 14u];
+                float sx = gProps[o + 20u] + wy * oz - wz * oy;
+                float sy = gProps[o + 21u] + wz * ox - wx * oz;
+                float sz = gProps[o + 22u] + wx * oy - wy * ox;
+                float vn = (pi.vx - sx) * n.x + (pi.vy - sy) * n.y + (pi.vz - sz) * n.z;
+                if (vn < 0.0f) { pi.vx -= vn * n.x; pi.vy -= vn * n.y; pi.vz -= vn * n.z; }
+            }
         }
     }
 
@@ -520,8 +627,7 @@ KERNEL(CSBodyIntegrate) {
     float vx = asfloat(gStats[w + 3u]); float vy = asfloat(gStats[w + 4u]); float vz = asfloat(gStats[w + 5u]);
     float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]); float qz = asfloat(gStats[w + 8u]);
     float qw = asfloat(gStats[w + 9u]);
-)HLSL"
-    R"HLSL(    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
+    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
     float mass = asfloat(gStats[w + 13u]);
     uint first = gStats[w + 14u];
     uint count = gStats[w + 15u];
@@ -530,7 +636,8 @@ KERNEL(CSBodyIntegrate) {
 
     // R from the current orientation (row-major, as mat_from_quat)
     float r00 = 1.0f - 2.0f * (qy * qy + qz * qz); float r01 = 2.0f * (qx * qy - qz * qw); float r02 = 2.0f * (qx * qz + qy * qw);
-    float r10 = 2.0f * (qx * qy + qz * qw); float r11 = 1.0f - 2.0f * (qx * qx + qz * qz); float r12 = 2.0f * (qy * qz - qx * qw);
+)HLSL"
+    R"HLSL(    float r10 = 2.0f * (qx * qy + qz * qw); float r11 = 1.0f - 2.0f * (qx * qx + qz * qz); float r12 = 2.0f * (qy * qz - qx * qw);
     float r20 = 2.0f * (qx * qz - qy * qw); float r21 = 2.0f * (qy * qz + qx * qw); float r22 = 1.0f - 2.0f * (qx * qx + qy * qy);
 
     // Force and torque from the samples' fluid accelerations, in sample order.
@@ -621,9 +728,41 @@ KERNEL(CSBodyIntegrate) {
     else if (pz + hi2 > gBoundsMax) { pz = gBoundsMax - hi2; if (vz > 0.0f) vz = -vz * gRestitution; contact = true; }
     if (contact) { wx *= 0.95f; wy *= 0.95f; wz *= 0.95f; }  // crude wall friction on spin
 
-    if (!isfinite(px + py + pz + vx + vy + vz + wx + wy + wz + qx + qy + qz + qw)) {
+    if (gPropCount > 0u) {  // shift the body out by its deepest sample, bounce its velocity
+        float margin = gPropMargin;
+        float depth = 0.0f; float nx = 0.0f; float ny = 1.0f; float nz = 0.0f;
+        for (uint k3 = 0u; k3 < count; ++k3) {
+            float lx3 = gBodyData[4u * (base + k3) + 0u];
+            float ly3 = gBodyData[4u * (base + k3) + 1u];
+            float lz3 = gBodyData[4u * (base + k3) + 2u];
+            float x3 = px + r00 * lx3 + r01 * ly3 + r02 * lz3;
+            float y3 = py + r10 * lx3 + r11 * ly3 + r12 * lz3;
+            float z3 = pz + r20 * lx3 + r21 * ly3 + r22 * lz3;
 )HLSL"
-    R"HLSL(        // a diverged body restarts at rest in the middle of the box
+    R"HLSL(            for (uint s = 0u; s < gPropCount; ++s) {
+                uint o = 24u * s;
+                if (PropNear(o, x3, y3, z3, margin)) {
+                    float d = margin - PropDistance(o, x3, y3, z3);
+                    if (d > depth) {
+                        float4 n = PropNormal(o, x3, y3, z3);
+                        depth = d; nx = n.x; ny = n.y; nz = n.z;
+                    }
+                }
+            }
+        }
+        if (depth > 0.0f) {
+            px += nx * depth; py += ny * depth; pz += nz * depth;
+            float vn = vx * nx + vy * ny + vz * nz;
+            if (vn < 0.0f) {
+                float k = (1.0f + gRestitution) * vn;
+                vx -= k * nx; vy -= k * ny; vz -= k * nz;
+            }
+            wx *= 0.95f; wy *= 0.95f; wz *= 0.95f;
+        }
+    }
+
+    if (!isfinite(px + py + pz + vx + vy + vz + wx + wy + wz + qx + qy + qz + qw)) {
+        // a diverged body restarts at rest in the middle of the box
         float mid = 0.5f * (gBoundsMin + gBoundsMax);
         px = mid; py = mid; pz = mid;
         vx = 0.0f; vy = 0.0f; vz = 0.0f; wx = 0.0f; wy = 0.0f; wz = 0.0f;

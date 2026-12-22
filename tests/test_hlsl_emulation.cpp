@@ -172,6 +172,9 @@ private:
         gWellX = cfg_.well_x; gWellY = cfg_.well_y; gWellZ = cfg_.well_z;
         gWellStrength = cfg_.well_strength; gWellRadius = cfg_.well_radius; gWellSwirl = cfg_.well_swirl;
         gGhostCount = static_cast<uint>(fluid_ghost_count(cfg_));
+        gPropCount = cfg_.prop_count;
+        gPropMargin = 0.4f * cfg_.particle_spacing;
+        gProps = {&cfg_.props[0].cx, kFluidMaxProps * sizeof(FluidProp) / sizeof(float)};
         for (int i = 0; i < kFluidMaxGhosts; ++i) {
             const FluidGhost& g = cfg_.ghosts[i];
             gGhostPos[i] = {g.x, g.y, g.z, g.radius};
@@ -615,6 +618,54 @@ static void test_multifluid_parity() {
     CHECK(worst < 5.0e-3 && tags == 0, "three fluids diverged");
 }
 
+// one prop of every type under falling fluid, with spin, pull and surface velocity in use
+static FluidSPHConfig prop_scene() {
+    FluidSPHConfig cfg; cfg.threads = 1; cfg.max_substeps = 8; cfg.bounds_min = -1.6f; cfg.bounds_max = 1.6f;
+    for (int t = 0; t < kPropTypeCount; ++t) {
+        FluidProp& p = cfg.props[t];
+        p.type = static_cast<float>(t);
+        p.cx = -0.75f + 0.5f * (t % 4); p.cz = -0.3f + 0.6f * (t / 4); p.cy = -0.2f;
+        p.qz = 0.17365f; p.qw = 0.98481f;
+        p.a = 0.22f; p.b = 0.16f; p.c = 0.18f; p.thick = 0.07f;
+        if (t == kPropTorus) p.b = 0.07f;
+        p.ox = p.cx; p.oy = p.cy; p.oz = p.cz;
+        p.bound = fluid_prop_bound(p);
+    }
+    cfg.props[1].wy = 4.0f; cfg.props[0].pull = 6.0f; cfg.props[0].swirl = 1.0f; cfg.props[2].vx = 0.3f;
+    cfg.prop_count = kPropTypeCount;
+    return cfg;
+}
+static int inside_props(const FluidSPHConfig& cfg, const std::vector<FluidVec3>& pos) {
+    int n = 0;
+    for (const auto& p : pos)
+        for (std::uint32_t i = 0; i < cfg.prop_count; ++i)
+            n += fluid_prop_distance(cfg.props[i], p.x, p.y, p.z) < -0.06f;
+    return n;
+}
+
+static void test_props_emulated() {
+    std::printf("kernels: static props\n");
+    const FluidSPHConfig cfg = prop_scene();
+    const auto init = lattice(10, cfg.particle_spacing, 0.15f);
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init);
+    for (int f = 0; f < 60; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+    double worst = 0.0;
+    std::vector<FluidVec3> pos;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->particles()[i];
+        const auto& g = gpu.particles()[i];
+        worst = std::max({worst, (double)std::abs(c.px - g.px), (double)std::abs(c.py - g.py), (double)std::abs(c.pz - g.pz)});
+        pos.push_back({c.px, c.py, c.pz});
+    }
+    const int deep = inside_props(cfg, pos);
+    std::printf("  worst position difference %.2e, particles deep inside a prop %d\n", worst, deep);
+    CHECK(worst < 2.0e-2, "kernels diverged from the CPU over props");
+    CHECK(deep < 5, "%d particles ended up inside props", deep);
+}
+
 int main() {
     test_body_free_parity();
     test_body_fluid_parity();
@@ -627,7 +678,8 @@ int main() {
     test_instance_record();
     test_nan_and_bounds();
     test_multifluid_parity();
-    std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall HLSL emulation tests passed\n", g_failures);
     test_new_forces_emulated();
+    test_props_emulated();
+    std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall HLSL emulation tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

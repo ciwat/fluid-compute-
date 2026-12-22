@@ -78,6 +78,9 @@ public:
     void set_ghost(int index, const FluidVec3& at, float radius);
     void clear_ghosts();
     void set_well(const FluidVec3& at, float strength, float radius, float swirl);
+    // Static props (see FluidProp). `index` 0..95; the count covers every index set so far.
+    void set_prop(int index, const FluidProp& prop);
+    void clear_props();
     // Pour stream from `at` with `velocity`; radius 0 stops it.
     void set_pour(const FluidVec3& at, const FluidVec3& velocity, float radius);
 

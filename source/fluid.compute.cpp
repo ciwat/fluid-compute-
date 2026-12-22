@@ -553,6 +553,30 @@ static void fluid_compute_ghost(t_fluid_compute* x, t_symbol*, long argc, t_atom
     }
 }
 
+// prim INDEX TYPE  x y z  qx qy qz qw  a b c thick  spin_x y z  pivot_x y z  pull swirl  vel_x y z   |  prim off
+// TYPE: 0 sphere, 1 box, 2 capsule, 3 cone, 4 shell (tube/funnel), 5 torus, 6 bowl, 7 ellipsoid.
+static void fluid_compute_prim(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    float v[24];
+    if (argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == gensym("off")) {
+        x->system->clear_props();
+    } else if (fluid_compute_numbers(argc, argv, v, 24) && v[0] >= 0 && v[0] < kFluidMaxProps && v[1] >= 0 &&
+               v[1] < kPropTypeCount) {
+        FluidProp p;
+        p.type = v[1];
+        p.cx = v[2]; p.cy = v[3]; p.cz = v[4];
+        p.qx = v[5]; p.qy = v[6]; p.qz = v[7]; p.qw = v[8];
+        p.a = v[9]; p.b = v[10]; p.c = v[11]; p.thick = v[12];
+        p.wx = v[13]; p.wy = v[14]; p.wz = v[15];
+        p.ox = v[16]; p.oy = v[17]; p.oz = v[18];
+        p.pull = v[19]; p.swirl = v[20];
+        p.vx = v[21]; p.vy = v[22]; p.vz = v[23];
+        x->system->set_prop(static_cast<int>(v[0]), p);
+    } else {
+        object_error((t_object*)x, "fluid.compute: prim INDEX(0-95) TYPE(0-7) and 22 numbers, or prim off");
+    }
+}
+
 // well X Y Z STRENGTH RADIUS [SWIRL]  |  well off
 static void fluid_compute_well(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
     if (!x || !x->system) return;
@@ -705,6 +729,7 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_pour, "pour", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_ghost, "ghost", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_well, "well", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_prim, "prim", A_GIMME, 0);
     class_register(CLASS_BOX, c);
     fluid_compute_class = c;
 }

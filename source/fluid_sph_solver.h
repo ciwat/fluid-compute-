@@ -57,6 +57,23 @@ struct FluidPhase {
 constexpr int kFluidMaxGhosts = 16;
 struct FluidGhost { float x = 0, y = 0, z = 0, radius = 0, vx = 0, vy = 0, vz = 0, pad = 0; };
 
+// ---- static props -----------------------------------------------------------
+// Solid shapes that are placed in the tank and push the fluid and rigid bodies aside. They do not
+// move under forces; they may spin (a mower blade, a water wheel) and may pull fluid toward them.
+// 24 floats, read by the HLSL as gProps (keep the order).
+enum FluidPropType { kPropSphere, kPropBox, kPropCapsule, kPropCone, kPropShell, kPropTorus, kPropBowl, kPropEllipsoid,
+                     kPropTypeCount };
+struct FluidProp {
+    float cx = 0, cy = 0, cz = 0, type = 0;          // centre, FluidPropType
+    float qx = 0, qy = 0, qz = 0, qw = 1;            // local -> world
+    float a = 0.5f, b = 0.5f, c = 0.5f, thick = 0;   // sizes (see fluid_prop_distance), wall half thickness
+    float wx = 0, wy = 0, wz = 0, pull = 0;          // spin (rad/s, world), attraction (m/s^2)
+    float ox = 0, oy = 0, oz = 0, swirl = 0;         // point the spin turns about, swirl of the attraction
+    float vx = 0, vy = 0, vz = 0, bound = 0;         // velocity of the surface, bounding radius (set by the solver)
+};
+static_assert(sizeof(FluidProp) == 96, "HLSL reads props as 24 floats");
+constexpr int kFluidMaxProps = 96;
+
 struct FluidSPHConfig {
     float support_radius = 0.25f;     // kernel support h
     float rest_density = 1000.0f;
@@ -105,6 +122,9 @@ struct FluidSPHConfig {
     std::uint32_t phase_count = 1;    // 1 = single fluid: `viscosity` and `flow_index` above apply
     FluidPhase phases[kFluidMaxPhases];
     float separation = 0.0f;          // extra pressure between unlike phases (0 .. 2): keeps them from mixing
+
+    std::uint32_t prop_count = 0;     // static props in use
+    FluidProp props[kFluidMaxProps];
 };
 
 struct FluidStepStats {

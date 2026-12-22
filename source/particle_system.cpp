@@ -340,7 +340,59 @@ void ParticleSystem::set_pour(const FluidVec3& at, const FluidVec3& velocity, fl
     solver_->set_config(config);
 }
 
+void ParticleSystem::set_prop(int index, const FluidProp& prop) {
+    if (index < 0 || index >= kFluidMaxProps) return;
+    const float* v = &prop.cx;
+    for (std::size_t i = 0; i < sizeof(FluidProp) / sizeof(float); ++i)
+        if (!std::isfinite(v[i])) return;
+    auto config = solver_->config();
+    FluidProp p = prop;
+    const float q = std::sqrt(p.qx * p.qx + p.qy * p.qy + p.qz * p.qz + p.qw * p.qw);
+    if (q > 1.0e-6f) { p.qx /= q; p.qy /= q; p.qz /= q; p.qw /= q; }
+    else { p.qx = p.qy = p.qz = 0.0f; p.qw = 1.0f; }
+    for (int i = static_cast<int>(config.prop_count); i < index; ++i) {  // unset slots in between are tiny and far away
+        config.props[i] = FluidProp{};
+        config.props[i].cy = -1.0e4f;
+    }
+    config.props[index] = p;
+    config.prop_count = std::max<std::uint32_t>(config.prop_count, static_cast<std::uint32_t>(index) + 1);
+    solver_->set_config(config);
+}
+
+void ParticleSystem::clear_props() {
+    auto config = solver_->config();
+    config.prop_count = 0;
+    solver_->set_config(config);
+}
+
+// Spinning props turn about their pivot, one exact axis-angle step per frame.
+static void turn_props(FluidSPHConfig& config, float dt) {
+    for (std::uint32_t i = 0; i < config.prop_count; ++i) {
+        FluidProp& p = config.props[i];
+        const float w = std::sqrt(p.wx * p.wx + p.wy * p.wy + p.wz * p.wz);
+        if (!(w > 0.0f)) continue;
+        const float s = std::sin(0.5f * w * dt) / w, c = std::cos(0.5f * w * dt);
+        const float dx = p.wx * s, dy = p.wy * s, dz = p.wz * s;
+        const float nx = c * p.qx + dx * p.qw + dy * p.qz - dz * p.qy;
+        const float ny = c * p.qy - dx * p.qz + dy * p.qw + dz * p.qx;
+        const float nz = c * p.qz + dx * p.qy - dy * p.qx + dz * p.qw;
+        const float nw = c * p.qw - dx * p.qx - dy * p.qy - dz * p.qz;
+        const float inv = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
+        p.qx = nx * inv; p.qy = ny * inv; p.qz = nz * inv; p.qw = nw * inv;
+        const float rx = p.cx - p.ox, ry = p.cy - p.oy, rz = p.cz - p.oz;  // the centre orbits the pivot
+        const float tx = 2.0f * (dy * rz - dz * ry), ty = 2.0f * (dz * rx - dx * rz), tz = 2.0f * (dx * ry - dy * rx);
+        p.cx = p.ox + rx + c * tx + (dy * tz - dz * ty);
+        p.cy = p.oy + ry + c * ty + (dz * tx - dx * tz);
+        p.cz = p.oz + rz + c * tz + (dx * ty - dy * tx);
+    }
+}
+
 void ParticleSystem::step(float dt) {
+    if (dt > 0.0f && solver_->config().prop_count > 0) {
+        auto config = solver_->config();
+        turn_props(config, std::min(dt, kFluidMaxStepDt));
+        solver_->set_config(config);
+    }
     if (dt > 0.0f && fluid_ghost_count(solver_->config()) > 0) {
         auto config = solver_->config();
         const float frame = std::min(dt, kFluidMaxStepDt);

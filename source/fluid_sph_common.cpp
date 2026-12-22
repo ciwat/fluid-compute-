@@ -33,6 +33,15 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
         ph.flow_index = std::clamp(ph.flow_index, 0.1f, 4.0f);
     }
     out.separation = std::clamp(c.separation, 0.0f, 2.0f);
+    out.prop_count = std::min<std::uint32_t>(c.prop_count, kFluidMaxProps);
+    for (std::uint32_t i = 0; i < out.prop_count; ++i) {
+        FluidProp& s = out.props[i];
+        s.type = static_cast<float>(std::clamp(static_cast<int>(s.type), 0, static_cast<int>(kPropTypeCount) - 1));
+        s.a = std::clamp(s.a, 0.01f, 5.0f); s.b = std::clamp(s.b, 0.01f, 5.0f); s.c = std::clamp(s.c, 0.0f, 5.0f);
+        if (static_cast<int>(s.type) == kPropBox || static_cast<int>(s.type) == kPropEllipsoid) s.c = std::max(s.c, 0.01f);
+        s.thick = std::clamp(s.thick, 0.0f, 1.0f);
+        s.bound = fluid_prop_bound(s);
+    }
     if (!(c.bounds_min < c.bounds_max)) {
         out.bounds_min = previous.bounds_min;
         out.bounds_max = previous.bounds_max;
@@ -297,4 +306,127 @@ int fluid_ghost_count(const FluidSPHConfig& c) {
     for (int i = 0; i < kFluidMaxGhosts; ++i)
         if (c.ghosts[i].radius > 0.0f) n = i + 1;
     return n;
+}
+
+float fluid_prop_bound(const FluidProp& s) {
+    switch (static_cast<int>(s.type)) {
+        case kPropSphere: return s.a;
+        case kPropBox: return std::sqrt(s.a * s.a + s.b * s.b + s.c * s.c);
+        case kPropCapsule: return s.a + s.b;
+        case kPropCone: { const float r = std::max(s.a, s.c); return std::sqrt(r * r + s.b * s.b); }
+        case kPropShell: { const float r = std::max(s.a, s.c); return std::sqrt(r * r + s.b * s.b) + s.thick; }
+        case kPropTorus: return s.a + s.b;
+        case kPropBowl: return s.a + s.thick;
+        default: return std::max(s.a, std::max(s.b, s.c));
+    }
+}
+
+float fluid_prop_distance(const FluidProp& s, float x, float y, float z) {
+    // into the prop's frame: rotate by the conjugate of its quaternion
+    const float rx = x - s.cx, ry = y - s.cy, rz = z - s.cz;
+    const float qx = -s.qx, qy = -s.qy, qz = -s.qz, qw = s.qw;
+    const float tx = 2.0f * (qy * rz - qz * ry), ty = 2.0f * (qz * rx - qx * rz), tz = 2.0f * (qx * ry - qy * rx);
+    const float px = rx + qw * tx + (qy * tz - qz * ty);
+    const float py = ry + qw * ty + (qz * tx - qx * tz);
+    const float pz = rz + qw * tz + (qx * ty - qy * tx);
+    const int type = static_cast<int>(s.type);
+    const float radial = std::sqrt(px * px + pz * pz);
+    if (type == kPropSphere) return std::sqrt(radial * radial + py * py) - s.a;
+    if (type == kPropBox) {
+        const float dx = std::abs(px) - s.a, dy = std::abs(py) - s.b, dz = std::abs(pz) - s.c;
+        const float ox = std::max(dx, 0.0f), oy = std::max(dy, 0.0f), oz = std::max(dz, 0.0f);
+        return std::sqrt(ox * ox + oy * oy + oz * oz) + std::min(std::max(dx, std::max(dy, dz)), 0.0f);
+    }
+    if (type == kPropCapsule) {
+        const float yy = py - std::clamp(py, -s.b, s.b);
+        return std::sqrt(radial * radial + yy * yy) - s.a;
+    }
+    if (type == kPropCone) {  // capped cone: radius a at y = -b, radius c at y = +b
+        const float k2x = s.c - s.a, k2y = 2.0f * s.b;
+        const float cax = radial - std::min(radial, py < 0.0f ? s.a : s.c), cay = std::abs(py) - s.b;
+        const float t = std::clamp(((s.c - radial) * k2x + (s.b - py) * k2y) / std::max(k2x * k2x + k2y * k2y, 1.0e-9f), 0.0f, 1.0f);
+        const float cbx = radial - s.c + k2x * t, cby = py - s.b + k2y * t;
+        const float sign = (cbx < 0.0f && cay < 0.0f) ? -1.0f : 1.0f;
+        return sign * std::sqrt(std::min(cax * cax + cay * cay, cbx * cbx + cby * cby));
+    }
+    if (type == kPropShell) {  // open tube or funnel wall
+        const float ex = s.c - s.a, ey = 2.0f * s.b, fx = radial - s.a, fy = py + s.b;
+        const float t = std::clamp((fx * ex + fy * ey) / std::max(ex * ex + ey * ey, 1.0e-9f), 0.0f, 1.0f);
+        const float gx = fx - ex * t, gy = fy - ey * t;
+        return std::sqrt(gx * gx + gy * gy) - s.thick;
+    }
+    if (type == kPropTorus) {
+        const float u = radial - s.a;
+        return std::sqrt(u * u + py * py) - s.b;
+    }
+    if (type == kPropBowl) {  // lower half of a spherical shell
+        if (py <= 0.0f) return std::abs(std::sqrt(radial * radial + py * py) - s.a) - s.thick;
+        const float u = radial - s.a;
+        return std::sqrt(u * u + py * py) - s.thick;
+    }
+    const float ux = px / s.a, uy = py / s.b, uz = pz / s.c;
+    const float k0 = std::sqrt(ux * ux + uy * uy + uz * uz);
+    const float vx = ux / s.a, vy = uy / s.b, vz = uz / s.c;
+    const float k1 = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (k1 > 1.0e-6f) return k0 * (k0 - 1.0f) / k1;
+    return -std::min(s.a, std::min(s.b, s.c));
+}
+
+namespace {
+void prop_normal(const FluidProp& s, float x, float y, float z, float n[3]) {
+    const float e = 0.002f;
+    n[0] = fluid_prop_distance(s, x + e, y, z) - fluid_prop_distance(s, x - e, y, z);
+    n[1] = fluid_prop_distance(s, x, y + e, z) - fluid_prop_distance(s, x, y - e, z);
+    n[2] = fluid_prop_distance(s, x, y, z + e) - fluid_prop_distance(s, x, y, z - e);
+    const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (len > 1.0e-7f) { n[0] /= len; n[1] /= len; n[2] /= len; }
+    else { n[0] = 0.0f; n[1] = 1.0f; n[2] = 0.0f; }
+}
+bool prop_near(const FluidProp& s, float x, float y, float z, float margin) {
+    const float dx = x - s.cx, dy = y - s.cy, dz = z - s.cz, r = s.bound + margin;
+    return dx * dx + dy * dy + dz * dz < r * r;
+}
+}  // namespace
+
+void fluid_prop_push(const FluidSPHConfig& c, FluidParticle& p, float margin) {
+    for (std::uint32_t i = 0; i < c.prop_count; ++i) {
+        const FluidProp& s = c.props[i];
+        if (!prop_near(s, p.px, p.py, p.pz, margin)) continue;
+        const float d = fluid_prop_distance(s, p.px, p.py, p.pz);
+        if (d >= margin) continue;
+        float n[3];
+        prop_normal(s, p.px, p.py, p.pz, n);
+        p.px += n[0] * (margin - d); p.py += n[1] * (margin - d); p.pz += n[2] * (margin - d);
+        const float rx = p.px - s.ox, ry = p.py - s.oy, rz = p.pz - s.oz;
+        const float sx = s.vx + s.wy * rz - s.wz * ry, sy = s.vy + s.wz * rx - s.wx * rz, sz = s.vz + s.wx * ry - s.wy * rx;
+        const float vn = (p.vx - sx) * n[0] + (p.vy - sy) * n[1] + (p.vz - sz) * n[2];
+        if (vn < 0.0f) { p.vx -= vn * n[0]; p.vy -= vn * n[1]; p.vz -= vn * n[2]; }
+    }
+}
+
+void fluid_prop_accel(const FluidSPHConfig& c, const FluidParticle& p, float& ax, float& ay, float& az) {
+    for (std::uint32_t i = 0; i < c.prop_count; ++i) {
+        const FluidProp& s = c.props[i];
+        if (s.pull == 0.0f && s.swirl == 0.0f) continue;
+        const float rx = p.px - s.cx, ry = p.py - s.cy, rz = p.pz - s.cz;
+        const float d = std::sqrt(rx * rx + ry * ry + rz * rz);
+        const float fade = 1.0f - d / 1.8f;  // reaches 1.8 units
+        if (fade <= 0.0f) continue;
+        const float k = s.pull * fade / std::max(d, 0.3f);
+        const float turn = s.swirl * fade / std::max(d, 0.3f);
+        ax += -k * rx + turn * rz - 1.5f * fade * p.vx;
+        ay += -k * ry - 1.5f * fade * p.vy;
+        az += -k * rz - turn * rx - 1.5f * fade * p.vz;
+    }
+}
+
+float fluid_prop_depth(const FluidSPHConfig& c, float x, float y, float z, float margin, float out_normal[3]) {
+    float depth = 0.0f;
+    for (std::uint32_t i = 0; i < c.prop_count; ++i) {
+        const FluidProp& s = c.props[i];
+        if (!prop_near(s, x, y, z, margin)) continue;
+        const float d = margin - fluid_prop_distance(s, x, y, z);
+        if (d > depth) { depth = d; prop_normal(s, x, y, z, out_normal); }
+    }
+    return depth;
 }

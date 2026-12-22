@@ -65,10 +65,12 @@ struct FluidGpuParams {
     float emit_dt;
     float well_x, well_y, well_z, well_strength;
     float well_radius, well_swirl;
-    std::uint32_t ghost_count, pad_ghost;
+    std::uint32_t ghost_count, prop_count;
     float ghost_pos[kFluidMaxGhosts][4], ghost_vel[kFluidMaxGhosts][4];
     float separation;
-    std::uint32_t emit_phase, pad_phase0, pad_phase1;
+    std::uint32_t emit_phase;
+    float prop_margin;
+    std::uint32_t pad_phase1;
     float phase[kFluidMaxPhases][4];
 };
 static_assert(sizeof(FluidGpuParams) == 816, "cbuffer layout mismatch");
@@ -255,6 +257,9 @@ public:
             std::memcpy(p.ghost_pos[i], pos, sizeof pos);
             std::memcpy(p.ghost_vel[i], vel, sizeof vel);
         }
+        p.prop_count = config_.prop_count;
+        p.prop_margin = 0.4f * config_.particle_spacing;
+        ctx_->UpdateSubresource(prop_buf_.buffer.Get(), 0, nullptr, config_.props, 0, 0);
         p.emit_first = batch.first; p.emit_count = batch.count; p.emit_seq = batch.sequence; p.emit_dt = batch.dt;
         ctx_->UpdateSubresource(cb_.Get(), 0, nullptr, &p, 0, 0);
 
@@ -506,6 +511,8 @@ public:
             data.insert(data.end(), body_consts_.begin(), body_consts_.end());
             if (!make_read(sizeof(float), static_cast<UINT>(data.size()), data.data(), body_data_)) return false;
         }
+        constexpr UINT kPropFloats = kFluidMaxProps * sizeof(FluidProp) / sizeof(float);
+        if (!make_read(sizeof(float), kPropFloats, config_.props, prop_buf_)) return false;
         return make_structured(sizeof(FluidParticle), n, particles_cache_.data(), a_) &&
                make_structured(sizeof(FluidParticle), n, nullptr, b_) &&
                make_structured(sizeof(int), table_, nullptr, head_) &&
@@ -530,15 +537,16 @@ public:
         ctx_->CSSetUnorderedAccessViews(0, 8, uavs, nullptr);
         ID3D11Buffer* cbs[1] = {cb_.Get()};
         ctx_->CSSetConstantBuffers(0, 1, cbs);
-        ID3D11ShaderResourceView* srvs[1] = {body_data_.srv.Get()};  // null without bodies; only body kernels read it
-        ctx_->CSSetShaderResources(0, 1, srvs);
+        ID3D11ShaderResourceView* srvs[2] = {body_data_.srv.Get(),   // null without bodies; only body kernels read it
+                                             prop_buf_.srv.Get()};
+        ctx_->CSSetShaderResources(0, 2, srvs);
     }
 
     void unbind_resources() {
         ID3D11UnorderedAccessView* none[8] = {};
         ctx_->CSSetUnorderedAccessViews(0, 8, none, nullptr);
-        ID3D11ShaderResourceView* no_srv[1] = {};
-        ctx_->CSSetShaderResources(0, 1, no_srv);
+        ID3D11ShaderResourceView* no_srv[2] = {};
+        ctx_->CSSetShaderResources(0, 2, no_srv);
     }
 
     void run_pack() {
@@ -621,6 +629,7 @@ private:
     ComPtr<ID3D11Buffer> cb_, stage_pos_, stage_stats_, stage_particles_, stage_render_, stage_inst_;
     GpuBuffer a_, b_, head_, next_, stats_buf_, pos_buf_, render_, inst_buf_;
     GpuReadBuffer body_data_;
+    GpuReadBuffer prop_buf_;
 
     std::size_t n_ = 0;
     std::size_t n_fluid_ = 0;     // particles before the first body sample

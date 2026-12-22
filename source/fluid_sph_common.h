@@ -92,3 +92,15 @@ void fluid_well_accel(const FluidSPHConfig& config, const FluidParticle& p, floa
 // Moves a particle out of every hidden sphere and removes its inward speed relative to it.
 void fluid_ghost_push(const FluidSPHConfig& config, FluidParticle& p);
 int fluid_ghost_count(const FluidSPHConfig& config);  // highest sphere in use + 1
+
+// ---- static props (the HLSL repeats this math) --------------------------------
+// Signed distance from a world point to the prop's surface (negative inside).
+float fluid_prop_distance(const FluidProp& prop, float x, float y, float z);
+// Radius of a sphere about the centre that holds the whole prop.
+float fluid_prop_bound(const FluidProp& prop);
+// Pushes a particle out of every prop (keeping `margin` off the surface) and removes its speed into it.
+void fluid_prop_push(const FluidSPHConfig& config, FluidParticle& p, float margin);
+// Adds the pull and swirl of attracting props to (ax, ay, az).
+void fluid_prop_accel(const FluidSPHConfig& config, const FluidParticle& p, float& ax, float& ay, float& az);
+// Depth (0 = not touching) of a point inside any prop, and the way out.
+float fluid_prop_depth(const FluidSPHConfig& config, float x, float y, float z, float margin, float out_normal[3]);

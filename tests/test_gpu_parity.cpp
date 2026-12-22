@@ -4,6 +4,7 @@
 //
 // Exit codes: 0 = pass, 1 = fail, 77 = skipped (no D3D11 device and
 // REQUIRE_GPU is not set; CTest reports 77 as "skipped").
+#include "fluid_sph_common.h"
 #include "fluid_gpu_d3d11.h"
 #include "fluid_sph_solver.h"
 #include "particle_system.h"
@@ -337,6 +338,60 @@ static void test_new_forces() {
     }
 }
 
+// one prop of every type under falling fluid, with spin, pull and surface velocity in use
+static FluidSPHConfig prop_scene() {
+    FluidSPHConfig cfg; cfg.threads = 1; cfg.max_substeps = 8; cfg.bounds_min = -1.6f; cfg.bounds_max = 1.6f;
+    for (int t = 0; t < kPropTypeCount; ++t) {
+        FluidProp& p = cfg.props[t];
+        p.type = static_cast<float>(t);
+        p.cx = -0.75f + 0.5f * (t % 4); p.cz = -0.3f + 0.6f * (t / 4); p.cy = -0.2f;
+        p.qz = 0.17365f; p.qw = 0.98481f;
+        p.a = 0.22f; p.b = 0.16f; p.c = 0.18f; p.thick = 0.07f;
+        if (t == kPropTorus) p.b = 0.07f;
+        p.ox = p.cx; p.oy = p.cy; p.oz = p.cz;
+        p.bound = fluid_prop_bound(p);
+    }
+    cfg.props[1].wy = 4.0f; cfg.props[0].pull = 6.0f; cfg.props[0].swirl = 1.0f; cfg.props[2].vx = 0.3f;
+    cfg.prop_count = kPropTypeCount;
+    return cfg;
+}
+static int inside_props(const FluidSPHConfig& cfg, const std::vector<FluidVec3>& pos) {
+    int n = 0;
+    for (const auto& p : pos)
+        for (std::uint32_t i = 0; i < cfg.prop_count; ++i)
+            n += fluid_prop_distance(cfg.props[i], p.x, p.y, p.z) < -0.06f;
+    return n;
+}
+
+static void test_props() {
+    std::printf("GPU static props vs CPU\n");
+    const FluidSPHConfig cfg = prop_scene();
+    const auto init = lattice(10, cfg.particle_spacing, 0.15f);
+    auto cpu = make_cpu_fluid_solver(cfg);
+    auto gpu = make_gpu(cfg);
+    cpu->set_particles(init);
+    gpu->set_particles(init);
+    std::vector<FluidVec3> pos;
+    for (int f = 0; f < 60; ++f) { cpu->step(1.0f / 120.0f); gpu->step(1.0f / 120.0f); gpu->download_positions(pos); }
+    double worst = 0.0;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->particles()[i];
+        worst = std::max({worst, (double)std::abs(c.px - pos[i].x), (double)std::abs(c.py - pos[i].y), (double)std::abs(c.pz - pos[i].z)});
+    }
+    const int deep = inside_props(cfg, pos);
+    std::printf("  worst position difference %.2e, particles deep inside a prop %d\n", worst, deep);
+    CHECK(worst < 2.0e-2 && deep < 5 && gpu->last_error()[0] == '\0', "diverged by %.2e, %d inside %s", worst, deep, gpu->last_error());
+
+    FluidBodyDesc body;  // a heavy box dropped on the props must come to rest on them on both backends
+    for (int i = 0; i < 27; ++i) body.samples.push_back({0.1f * (i % 3), 0.1f * ((i / 3) % 3), 0.1f * (i / 9)});
+    body.spacing = 0.1f; body.density_ratio = 4.0f; body.position = {-0.75f, 0.9f, -0.3f};
+    CHECK(cpu->add_body(body) && gpu->add_body(body), "add_body failed: %s", gpu->last_error());
+    for (int f = 0; f < 90; ++f) { cpu->step(1.0f / 120.0f); gpu->step(1.0f / 120.0f); gpu->download_positions(pos); }
+    const float cy = cpu->bodies().at(0).py, gy = gpu->bodies().at(0).py;
+    std::printf("  body height cpu %.3f gpu %.3f\n", cy, gy);
+    CHECK(std::isfinite(cy + gy) && std::abs(cy - gy) < 0.25f, "body over props differs");
+}
+
 int main(int argc, char** argv) {
     g_options.use_warp = true;
     for (int i = 1; i < argc; ++i)
@@ -352,6 +407,7 @@ int main(int argc, char** argv) {
     test_bodies();
     test_particle_system_bodies_switching();
     test_new_forces();
+    test_props();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall GPU tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

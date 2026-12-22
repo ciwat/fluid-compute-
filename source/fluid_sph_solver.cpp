@@ -406,6 +406,7 @@ private:
                 }
                 float ax = accel_[3 * k], ay = accel_[3 * k + 1], az = accel_[3 * k + 2];
                 fluid_well_accel(config_, p, ax, ay, az);
+                fluid_prop_accel(config_, p, ax, ay, az);
                 p.vx += ax * dt; p.vy += ay * dt; p.vz += az * dt;
                 const float speed = std::sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
                 if (speed > vmax) {
@@ -425,6 +426,7 @@ private:
                         if (vn < 0.0f) { p.vx -= vn * nx; p.vz -= vn * nz; }
                     }
                 }
+                if (config_.prop_count > 0) fluid_prop_push(config_, p, 0.4f * config_.particle_spacing);
                 float* pos[3] = {&p.px, &p.py, &p.pz};
                 float* vel[3] = {&p.vx, &p.vy, &p.vz};
                 for (int axis = 0; axis < 3; ++axis) {
@@ -546,6 +548,25 @@ private:
                 }
             }
             if (contact) { st.wx *= 0.95f; st.wy *= 0.95f; st.wz *= 0.95f; }  // crude wall friction on spin
+
+            if (config_.prop_count > 0) {  // shift the body out by its deepest sample, bounce its velocity
+                float depth = 0.0f, n[3] = {0.0f, 1.0f, 0.0f};
+                for (const auto& l : body.local) {
+                    const FluidVec3 r = mat_apply(R2, l);
+                    float m3[3] = {0.0f, 1.0f, 0.0f};
+                    const float d = fluid_prop_depth(config_, st.px + r.x, st.py + r.y, st.pz + r.z, 0.4f * config_.particle_spacing, m3);
+                    if (d > depth) { depth = d; n[0] = m3[0]; n[1] = m3[1]; n[2] = m3[2]; }
+                }
+                if (depth > 0.0f) {
+                    st.px += n[0] * depth; st.py += n[1] * depth; st.pz += n[2] * depth;
+                    const float vn = st.vx * n[0] + st.vy * n[1] + st.vz * n[2];
+                    if (vn < 0.0f) {
+                        const float k = (1.0f + config_.restitution) * vn;
+                        st.vx -= k * n[0]; st.vy -= k * n[1]; st.vz -= k * n[2];
+                    }
+                    st.wx *= 0.95f; st.wy *= 0.95f; st.wz *= 0.95f;
+                }
+            }
 
             const float finite = st.px + st.py + st.pz + st.vx + st.vy + st.vz + st.wx + st.wy + st.wz + st.qx + st.qy + st.qz + st.qw;
             if (!std::isfinite(finite)) {  // a diverged body restarts at rest in the middle of the box
