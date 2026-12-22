@@ -29,7 +29,7 @@ obj("dir", "js fc_director.js", 1210, 600, 130, 1, 5)
 wire("qm", 0, "tbb", 0); wire("tbb", 1, "dir", 0); wire("tbb", 0, "fc", 0)
 for cam in ("cam", "camT", "camD0", "camD1", "camD2"):
     wire("dir", 0, cam, 0)
-wire("dir", 1, "shade", 0); wire("dir", 2, "fc", 0)
+wire("dir", 1, "shade", 0); wire("dir", 2, "fc", 0); wire("dir", 4, "iso", 0)   # level / breathe
 ROD = "@shape cylinder @dim 24 4 @automatic 0 @rotatexyz 0. 0. 90. @scale 1.6 0.25 0.25 @enable 0"
 obj("rod", f"jit.gl.gridshape multi_world {ROD} @lighting_enable 1 @color 0.8 0.8 0.85 1.", 1420, 600, 560, 1, 2)
 wire("dir", 3, "rod", 0)
@@ -126,6 +126,10 @@ for i, (text, w) in enumerate((("hand off", 70), ("stir 0.25 0.8 1.6", 115), ("s
     msg(f"tl{i}", text, x, 1195, w); wire(f"tl{i}", 0, "dir", 0); x += w + 8
 for i, text in enumerate(("cam orbit 0 6 1.8", "cam orbit 25 6 3", "cam path 4")):
     msg(f"cm{i}", text, 1210 + 130 * i, 1225, 122); wire(f"cm{i}", 0, "dir", 0)
+
+msg("br1", "breathe 0.3 1. 6", 1210, 1255, 122); msg("br0", "breathe off, level 0.5", 1340, 1255, 140)
+com("c-br", "isosurface breathing", 1490, 1257, 140)
+wire("br1", 0, "dir", 0); wire("br0", 0, "dir", 0)
 
 m.patch["patcher"]["rect"] = [40.0, 60.0, 1400.0, 920.0]
 if __name__ == "__main__":

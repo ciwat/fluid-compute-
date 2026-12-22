@@ -144,6 +144,60 @@ for a, b in (("expo", "expoP"), ("shin", "shinP"), ("viewm", "viewP")):
 obj("lb3", "loadbang", 800, 1672, 60); msg("ex0", "0.9", 870, 1672, 34); msg("sh0", "0.5", 1132, 1672, 34)
 wire("lb3", 0, "ex0", 0); wire("ex0", 0, "expo", 0); wire("lb3", 0, "sh0", 0); wire("sh0", 0, "shin", 0)
 
+# --- isosurface of the whole fluid, with blending options ------------------------------------------
+X, Y = 1210, 1340
+com("c-is", "8. isosurface: one mesh around all the fluids", X, Y, 330)
+box("isoT", "toggle", None, [X, Y + 26, 24, 24], 1, 1, ["int"], parameter_enable=0)
+com("c-isT", "show", X + 28, Y + 28, 40)
+obj("isoG", "prepend grid", X + 75, Y + 26, 85); obj("isoE", "prepend enable", X + 170, Y + 26, 95)
+msg("isoS", "gridsize 48 48 48", X + 275, Y + 26, 115)
+obj("iso", "jit.gl.isosurf multi_world @dim 48 48 48 @isolevel 0.5 @scale 3.2 3.2 3.2 @lighting_enable 1 "
+    "@blend_enable 1 @enable 0 @layer 5 @color 0.6 0.75 0.95 0.45", X, Y + 56, 640, 1, 2)
+wire("fc", 4, "iso", 0); wire("lb3", 0, "isoS", 0); wire("isoS", 0, "fc", 0)
+wire("isoT", 0, "isoG", 0); wire("isoG", 0, "fc", 0); wire("isoT", 0, "isoE", 0); wire("isoE", 0, "iso", 0)
+
+com("c-bm", "blend", X, Y + 90, 50)
+BLENDS = (("normal", "6 7"), ("add", "1 1"), ("screen", "4 1"), ("multiply", "2 1"), ("soft add", "6 1"))
+items = []
+for i, (name, _) in enumerate(BLENDS):
+    items += ([","] if i else []) + [name]
+box("blendm", "umenu", None, [X + 55, Y + 90, 110, 22], 1, 3, ["int", "", ""], items=items, parameter_enable=0)
+obj("blsel", "select 0 1 2 3 4", X + 175, Y + 90, 110, 1, 6)
+wire("blendm", 0, "blsel", 0)
+for i, (name, factors) in enumerate(BLENDS):
+    msg(f"bm{i}", f"blend_mode {factors}", X + 100 * i, Y + 120, 96)
+    wire("blsel", i, f"bm{i}", 0); wire(f"bm{i}", 0, "iso", 0)
+
+for i, (label, i_id) in enumerate((("opacity", "isoA"), ("level", "isoL"), ("red", "isoR"), ("green", "isoGn"), ("blue", "isoB"))):
+    com(f"c-{i_id}", label, X + 90 * i, Y + 150, 60); num(i_id, X + 90 * i, Y + 172)
+obj("isoC", "pak 0.6 0.75 0.95 0.45", X, Y + 202, 140, 4, 1); obj("isoCp", "prepend color", X + 150, Y + 202, 90)
+for j, n in enumerate(("isoR", "isoGn", "isoB", "isoA")):
+    wire(n, 0, "isoC", j)
+wire("isoC", 0, "isoCp", 0); wire("isoCp", 0, "iso", 0)
+obj("isoLp", "prepend isolevel", X + 250, Y + 202, 100); wire("isoL", 0, "isoLp", 0); wire("isoLp", 0, "iso", 0)
+com("c-cp", "copy color from", X, Y + 234, 100)
+for k, name in enumerate("ABC"):
+    msg(f"cp{k}", f"fluid {name}", X + 105 + 65 * k, Y + 232, 58)
+    obj(f"rg{k}", "zl reg", X + 100 * k, Y + 262, 50, 2, 2)
+    wire(f"col{k}", 0, f"rg{k}", 1); wire(f"cp{k}", 0, f"rg{k}", 0); wire(f"rg{k}", 0, "isoU", 0)
+obj("isoU", "unpack 0. 0. 0.", X + 310, Y + 262, 100, 1, 3)
+for j, n in enumerate(("isoR", "isoGn", "isoB")):
+    wire("isoU", j, n, 0)
+box("isoD", "toggle", None, [X, Y + 294, 24, 24], 1, 1, ["int"], parameter_enable=0)
+com("c-isD", "depth test", X + 28, Y + 296, 70); obj("isoDp", "prepend depth_enable", X + 100, Y + 294, 130)
+box("isoW", "toggle", None, [X + 250, Y + 294, 24, 24], 1, 1, ["int"], parameter_enable=0)
+com("c-isW", "wireframe", X + 278, Y + 296, 70); obj("isoWp", "expr $i1 + 1", X + 350, Y + 294, 80, 1, 1)
+msg("isoWm", "poly_mode $1 $1", X + 440, Y + 294, 110)
+wire("isoD", 0, "isoDp", 0); wire("isoDp", 0, "iso", 0)
+wire("isoW", 0, "isoWp", 0); wire("isoWp", 0, "isoWm", 0); wire("isoWm", 0, "iso", 0)
+# starting values
+obj("isoI", "loadbang", X, Y + 330, 60)
+obj("isoIt", "t b b b b b b", X + 70, Y + 330, 100, 1, 6)
+wire("isoI", 0, "isoIt", 0)
+for j, (n, v) in enumerate((("isoR", "0.6"), ("isoGn", "0.75"), ("isoB", "0.95"), ("isoA", "0.45"), ("isoL", "0.5"), ("isoD", "1"))):
+    msg(f"iv{j}", v, X + 70 + 55 * j, Y + 362, 45)
+    wire("isoIt", j, f"iv{j}", 0); wire(f"iv{j}", 0, n, 0)
+
 # --- liquid surfaces: one depth capture per fluid, shared thickness, one composite pass ------------
 CAM = "@position 0. 1.2 6. @lookat 0. -0.6 0."
 com("c-sf", "6. surface passes: particle depth per fluid (blurred), thickness in one image (red, green, blue = A, B, C)", 20, 1740, 700)
