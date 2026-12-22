@@ -67,8 +67,11 @@ struct FluidGpuParams {
     float well_radius, well_swirl;
     std::uint32_t ghost_count, pad_ghost;
     float ghost_pos[kFluidMaxGhosts][4], ghost_vel[kFluidMaxGhosts][4];
+    float separation;
+    std::uint32_t emit_phase, pad_phase0, pad_phase1;
+    float phase[kFluidMaxPhases][4];
 };
-static_assert(sizeof(FluidGpuParams) == 736, "cbuffer layout mismatch");
+static_assert(sizeof(FluidGpuParams) == 816, "cbuffer layout mismatch");
 static_assert(sizeof(FluidBodyState) == 64, "body state must be 16 words (gStats layout in fluid_kernels.hlsl)");
 constexpr std::size_t kStatsWords = 4;     // gStats words before the first body state
 constexpr std::size_t kBodyWords = 16;
@@ -224,7 +227,16 @@ public:
         p.fluid_count = static_cast<std::uint32_t>(n_fluid_);
         p.body_count = static_cast<std::uint32_t>(body_states_.size());
         p.sample_count = static_cast<std::uint32_t>(n_ - n_fluid_);
-        if (fluid_non_newtonian(config_)) p.flags |= 4u;
+        if (fluid_particle_viscosity(config_)) p.flags |= 4u;
+        if (fluid_phased(config_)) p.flags |= 8u;
+        p.separation = config_.separation;
+        p.emit_phase = config_.emit_phase < 0 ? 0xFFFFFFFFu
+                       : std::min<std::uint32_t>(static_cast<std::uint32_t>(config_.emit_phase), config_.phase_count - 1);
+        for (int i = 0; i < kFluidMaxPhases; ++i) {
+            const FluidPhase& ph = config_.phases[i];
+            const float row[4] = {ph.density_ratio, ph.viscosity, ph.flow_index, 0.0f};
+            std::memcpy(p.phase[i], row, sizeof row);
+        }
         p.visc_cap = fluid_viscosity_cap(config_, sub_dt);
         p.flow_index = config_.flow_index; p.shear_ref = config_.shear_ref;
         p.visc_min = config_.visc_min; p.visc_max = config_.visc_max;

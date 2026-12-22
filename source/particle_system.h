@@ -60,6 +60,14 @@ public:
     // (zero-scale) instance because Jitter matrices cannot have zero cells.
     void build_instances(std::vector<InstanceGroup>& groups);
 
+    // ---- multiple fluids ----
+    enum class Fill { Layers, Columns, Mixed };  // bottom to top, left to right (-x to +x), or shuffled
+    // 1..4 fluids, dealt equal shares of the particles by the current fill. With more than one,
+    // objects are grouped by phase (shape index = phase), so set_shape_count() at least as high.
+    void set_phase_count(std::uint32_t phases);
+    bool set_phase(std::uint32_t phase, float density_ratio, float viscosity, float flow_index);
+    void set_fill(Fill fill);                    // re-deals the particles where they are now
+
     // ---- tools ----
     // Vertical stirring rod at (x, z); its speed comes from how far it moved since the last step.
     void set_stirrer(float x, float z, float radius);
@@ -139,5 +147,7 @@ private:
     void refresh_positions();
 
     void apply_object_layout(std::vector<FluidRenderState>& state) const;
+    void deal_phases(std::vector<FluidRenderState>& state) const;
+    Fill fill_ = Fill::Layers;
     std::vector<FluidVec3> positions_;
 };

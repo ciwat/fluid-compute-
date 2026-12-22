@@ -161,7 +161,11 @@ private:
         gTableSize = table_;
         gTableMask = table_ - 1;
         gFlags = (cfg_.clamp_negative_pressure ? 1u : 0u) | (cfg_.wall_boundary ? 2u : 0u) |
-                 (fluid_non_newtonian(cfg_) ? 4u : 0u);
+                 (fluid_particle_viscosity(cfg_) ? 4u : 0u) | (fluid_phased(cfg_) ? 8u : 0u);
+        gSeparation = cfg_.separation;
+        gEmitPhase = cfg_.emit_phase < 0 ? 0xFFFFFFFFu : std::min(static_cast<uint>(cfg_.emit_phase), cfg_.phase_count - 1);
+        for (int i = 0; i < kFluidMaxPhases; ++i)
+            gPhase[i] = {cfg_.phases[i].density_ratio, cfg_.phases[i].viscosity, cfg_.phases[i].flow_index, 0.0f};
         gViscCap = fluid_viscosity_cap(cfg_, dt);
         gFlowIndex = cfg_.flow_index; gShearRef = cfg_.shear_ref; gViscMin = cfg_.visc_min; gViscMax = cfg_.visc_max;
         gStirX = cfg_.stir_x; gStirZ = cfg_.stir_z; gStirR = cfg_.stir_radius; gStirVx = cfg_.stir_vx; gStirVz = cfg_.stir_vz;
@@ -580,6 +584,37 @@ static void test_new_forces_emulated() {
     }
 }
 
+static void test_multifluid_parity() {
+    std::printf("kernels: three fluids\n");
+    FluidSPHConfig cfg; cfg.threads = 1; cfg.max_substeps = 8; cfg.separation = 0.5f;
+    cfg.phase_count = 3; cfg.emit_phase = 2;
+    cfg.phases[0] = {1.6f, 120.0f, 1.0f}; cfg.phases[1] = {1.0f, 40.0f, 0.5f}; cfg.phases[2] = {0.6f, 10.0f, 1.0f};
+    cfg.emit_radius = 0.2f; cfg.emit_y = 1.8f; cfg.emit_vx = 2.0f;
+    const auto init = lattice(10, cfg.particle_spacing, 0.3f);
+    std::vector<FluidRenderState> render(init.size());
+    for (std::size_t i = 0; i < render.size(); ++i) {
+        const auto phase = static_cast<std::uint32_t>(i % 10 / 4);  // three side-by-side slabs
+        render[i].flags = kFluidFlagActive | (phase << kFluidPhaseShift) | (i % 3 ? 0u : static_cast<std::uint32_t>(kFluidFlagObject));
+        render[i].shape = phase;
+    }
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    cpu->set_render_state(render);
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init, &render);
+    for (int f = 0; f < 20; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+    double worst = 0.0;
+    std::size_t tags = 0;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->particles()[i];
+        const auto& g = gpu.particles()[i];
+        worst = std::max({worst, (double)std::abs(c.px - g.px), (double)std::abs(c.py - g.py), (double)std::abs(c.pz - g.pz)});
+        tags += cpu->render_state()[i].flags != gpu.render()[i].flags || cpu->render_state()[i].shape != gpu.render()[i].shape;
+    }
+    std::printf("  worst position difference %.2e, tag mismatches %zu\n", worst, tags);
+    CHECK(worst < 5.0e-3 && tags == 0, "three fluids diverged");
+}
+
 int main() {
     test_body_free_parity();
     test_body_fluid_parity();
@@ -591,6 +626,7 @@ int main() {
     test_wall_parity();
     test_instance_record();
     test_nan_and_bounds();
+    test_multifluid_parity();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall HLSL emulation tests passed\n", g_failures);
     test_new_forces_emulated();
     return g_failures ? 1 : 0;

@@ -41,6 +41,19 @@ struct FluidInstance {
     std::uint32_t flags;
 };
 
+// ---- multiple fluids -------------------------------------------------------
+// With phase_count > 1 every fluid particle belongs to a phase, held in bits 8-9 of its render
+// flags. All particles keep the same mass for the density sum; a phase's density_ratio divides the
+// pressure and viscosity forces its particles feel, so heavy phases sink and momentum is conserved.
+constexpr int kFluidMaxPhases = 4;
+constexpr std::uint32_t kFluidPhaseShift = 8;
+constexpr std::uint32_t kFluidPhaseMask = 3u << kFluidPhaseShift;
+struct FluidPhase {
+    float density_ratio = 1.0f;  // 0.25 .. 4
+    float viscosity = 50.0f;
+    float flow_index = 1.0f;     // power law, as FluidSPHConfig::flow_index
+};
+
 constexpr int kFluidMaxGhosts = 16;
 struct FluidGhost { float x = 0, y = 0, z = 0, radius = 0, vx = 0, vy = 0, vz = 0, pad = 0; };
 
@@ -87,6 +100,11 @@ struct FluidSPHConfig {
     // particles from the pool in index order and relaunches them at the nozzle.
     float emit_x = 0.0f, emit_y = 0.0f, emit_z = 0.0f;
     float emit_vx = 0.0f, emit_vy = 0.0f, emit_vz = 0.0f, emit_radius = 0.0f;
+    int emit_phase = -1;              // phase given to poured particles; -1 keeps their own
+
+    std::uint32_t phase_count = 1;    // 1 = single fluid: `viscosity` and `flow_index` above apply
+    FluidPhase phases[kFluidMaxPhases];
+    float separation = 0.0f;          // extra pressure between unlike phases (0 .. 2): keeps them from mixing
 };
 
 struct FluidStepStats {

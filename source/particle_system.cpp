@@ -1,6 +1,7 @@
 #include "particle_system.h"
 #include "fluid_sph_common.h"
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <vector>
 
@@ -49,6 +50,7 @@ void ParticleSystem::reset() {
         return;
     }
     std::vector<FluidRenderState> state(count_);  // fresh orientation, spin and scale
+    deal_phases(state);
     apply_object_layout(state);
     solver_->set_render_state(std::move(state));
 }
@@ -56,13 +58,62 @@ void ParticleSystem::reset() {
 void ParticleSystem::apply_object_layout(std::vector<FluidRenderState>& state) const {
     const std::size_t n = std::min<std::size_t>(state.size(), count_);  // body samples come after the fluid
     const std::size_t objects = std::min<std::size_t>(object_count_, n);
-    for (std::size_t i = 0; i < n; ++i) { state[i].flags = kFluidFlagActive; state[i].shape = 0; state[i].density_ratio = 1.0f; }
+    const std::uint32_t phases = solver_->config().phase_count;
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::uint32_t phase = phases > 1 ? std::min(fluid_phase_of(state[i].flags), phases - 1) : 0;
+        state[i].flags = kFluidFlagActive | (phase << kFluidPhaseShift);
+        state[i].shape = phases > 1 ? std::min(phase, shape_count_ - 1) : 0;
+        state[i].density_ratio = 1.0f;
+    }
     for (std::size_t j = 0; j < objects; ++j) {
         const std::size_t i = j * n / objects;  // evenly spread, strictly increasing because objects <= n
-        state[i].flags = kFluidFlagActive | kFluidFlagObject;
-        state[i].shape = static_cast<std::uint32_t>(j % (object_shapes_ ? std::min(object_shapes_, shape_count_) : shape_count_));
+        state[i].flags |= kFluidFlagObject;
+        if (phases <= 1)
+            state[i].shape = static_cast<std::uint32_t>(j % (object_shapes_ ? std::min(object_shapes_, shape_count_) : shape_count_));
         state[i].density_ratio = object_density_;
     }
+}
+
+void ParticleSystem::deal_phases(std::vector<FluidRenderState>& state) const {
+    const std::uint32_t phases = solver_->config().phase_count;
+    const std::size_t n = std::min({state.size(), positions_.size(), static_cast<std::size_t>(count_)});
+    if (phases <= 1 || n == 0) return;
+    std::vector<std::pair<float, std::size_t>> order(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto mixed = static_cast<std::uint32_t>(i) * 2654435761u;  // scattered but repeatable
+        const float key = fill_ == Fill::Layers ? positions_[i].y
+                        : fill_ == Fill::Columns ? positions_[i].x : static_cast<float>(mixed >> 8);
+        order[i] = {key, i};
+    }
+    std::sort(order.begin(), order.end());
+    for (std::size_t r = 0; r < n; ++r) {
+        auto& s = state[order[r].second];
+        s.flags = (s.flags & ~kFluidPhaseMask) | (static_cast<std::uint32_t>(r * phases / n) << kFluidPhaseShift);
+    }
+}
+
+void ParticleSystem::set_phase_count(std::uint32_t phases) {
+    auto config = solver_->config();
+    config.phase_count = std::clamp<std::uint32_t>(phases, 1, kFluidMaxPhases);
+    solver_->set_config(config);
+    set_fill(fill_);
+}
+
+bool ParticleSystem::set_phase(std::uint32_t phase, float density_ratio, float viscosity, float flow_index) {
+    if (phase >= static_cast<std::uint32_t>(kFluidMaxPhases) || !std::isfinite(density_ratio + viscosity + flow_index))
+        return false;
+    auto config = solver_->config();
+    config.phases[phase] = {density_ratio, viscosity, flow_index};
+    solver_->set_config(config);
+    return true;
+}
+
+void ParticleSystem::set_fill(Fill fill) {
+    fill_ = fill;
+    auto state = solver_->render_state();
+    deal_phases(state);
+    apply_object_layout(state);
+    solver_->set_render_state(std::move(state));
 }
 
 void ParticleSystem::set_object_count(std::uint32_t count) {
@@ -444,6 +495,8 @@ bool ParticleSystem::set_param(const std::string& name, float value) {
     else if (name == "shear_ref")    config.shear_ref        = value;
     else if (name == "visc_min")     config.visc_min         = value;
     else if (name == "visc_max")     config.visc_max         = value;
+    else if (name == "separation")   config.separation       = value;
+    else if (name == "pour_phase")   config.emit_phase       = static_cast<int>(value);
     else return false;
     solver_->set_config(config);
     return true;

@@ -83,6 +83,8 @@ CBUFFER_BEGIN
     float gWellRadius; float gWellSwirl; uint gGhostCount; uint gPadGhost;
     float4 gGhostPos[16];  // xyz, radius
     float4 gGhostVel[16];
+    float gSeparation; uint gEmitPhase; uint gPadPhase0; uint gPadPhase1;
+    float4 gPhase[4];  // density ratio, viscosity, flow index, unused
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -128,10 +130,10 @@ KERNEL(CSEmit) {
     uint k = DTid.x;
     if (k >= gEmitCount || gFluidCount == 0u) return;
     uint i = (gEmitFirst + k) % gFluidCount;
-    float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
-    float inv = 1.0f / max(sqrt(vx * vx + vy * vy + vz * vz), 1.0e-6f);
 )HLSL"
-    R"HLSL(    float dx = vx * inv; float dy = vy * inv; float dz = vz * inv;
+    R"HLSL(    float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
+    float inv = 1.0f / max(sqrt(vx * vx + vy * vy + vz * vz), 1.0e-6f);
+    float dx = vx * inv; float dy = vy * inv; float dz = vz * inv;
     float ux = 0.0f; float uy = dz; float uz = -dy;
     if (abs(dy) < 0.9f) { ux = -dz; uy = 0.0f; uz = dx; }
     float ui = 1.0f / sqrt(ux * ux + uy * uy + uz * uz);
@@ -149,6 +151,12 @@ KERNEL(CSEmit) {
     p.vx = vx; p.vy = vy; p.vz = vz;
     p.density = 0.0f; p.pressure = 0.0f;
     gA[i] = p;
+    if ((gFlags & 8u) != 0u && gEmitPhase < 4u) {
+        RenderState rs = gR[i];
+        rs.flags = (rs.flags & ~0x300u) | (gEmitPhase << 8);
+        rs.shape = gEmitPhase;
+        gR[i] = rs;
+    }
 }
 
 float PressureOf(float rho) {
@@ -236,7 +244,14 @@ KERNEL(CSDensity) {
     float rho = max(rho_sum, gRest * 1.0e-4f);
     pi.density = rho;
     pi.pressure = PressureOf(rho);
-    if ((gFlags & 4u) != 0u) {
+    float base = gViscosity; float index = gFlowIndex; float cap = gViscCap;
+    if ((gFlags & 8u) != 0u) {
+        float4 ph = gPhase[(gR[i].flags >> 8) & 3u];
+        base = ph.y; index = ph.z; cap = gViscCap * ph.x;
+    }
+    if ((gFlags & 4u) != 0u && index == 1.0f) {
+        pi.pressure = min(base, cap);
+    } else if ((gFlags & 4u) != 0u) {
         // Power-law fluid. The pressure slot of gB carries the apparent viscosity instead;
         // CSForce recomputes pressure from density.
         float g00 = 0.0f; float g01 = 0.0f; float g02 = 0.0f;
@@ -262,7 +277,8 @@ KERNEL(CSDensity) {
                             Particle pj = gA[j];
                             float rx = pi.px - pj.px;
                             float ry = pi.py - pj.py;
-                            float rz = pi.pz - pj.pz;
+)HLSL"
+    R"HLSL(                            float rz = pi.pz - pj.pz;
                             float r2 = rx * rx + ry * ry + rz * rz;
                             if (r2 > 1.0e-12f && r2 < gH2) {
                                 float d = sqrt(r2);
@@ -270,8 +286,7 @@ KERNEL(CSDensity) {
                                 float gx = grad * rx; float gy = grad * ry; float gz = grad * rz;
                                 float dvx = pj.vx - pi.vx; float dvy = pj.vy - pi.vy; float dvz = pj.vz - pi.vz;
                                 g00 += dvx * gx; g01 += dvx * gy; g02 += dvx * gz;
-)HLSL"
-    R"HLSL(                                g10 += dvy * gx; g11 += dvy * gy; g12 += dvy * gz;
+                                g10 += dvy * gx; g11 += dvy * gy; g12 += dvy * gz;
                                 g20 += dvz * gx; g21 += dvz * gy; g22 += dvz * gz;
                             }
                             j = gNext[j];
@@ -282,8 +297,8 @@ KERNEL(CSDensity) {
         }
         float xy = g01 + g10; float xz = g02 + g20; float yz = g12 + g21;
         float shear = sqrt(2.0f * (g00 * g00 + g11 * g11 + g22 * g22) + xy * xy + xz * xz + yz * yz);
-        float factor = clamp((float)pow(max(shear, 1.0e-3f) / gShearRef, gFlowIndex - 1.0f), gViscMin, gViscMax);
-        pi.pressure = min(gViscosity * factor, gViscCap);
+        float factor = clamp((float)pow(max(shear, 1.0e-3f) / gShearRef, index - 1.0f), gViscMin, gViscMax);
+        pi.pressure = min(base * factor, cap);
     }
     gB[i] = pi;
 }
@@ -312,6 +327,11 @@ KERNEL(CSForce) {
     // density, so its pressure acceleration is scaled by 1/r (gravity is unscaled).
     float pmul = 1.0f;
     if (isObject) pmul = 1.0f / clamp(gR[i].densityRatio, 0.05f, 20.0f);
+    // With several fluids the phase's ratio applies instead, to pressure and viscosity alike.
+    bool mixed = (gFlags & 8u) != 0u && !isBody;
+    uint phase = (gR[i].flags >> 8) & 3u;
+    float vmul = 1.0f;
+    if (mixed) { pmul = 1.0f / gPhase[phase].x; vmul = pmul; }
     float curlx = 0.0f;
     float curly = 0.0f;
     float curlz = 0.0f;
@@ -346,6 +366,10 @@ KERNEL(CSForce) {
                                 float rhoj = max(pj.density, 1.0e-6f);
                                 float grad = gSpiky * (gH - d) * (gH - d) / d;
                                 float pscale = -gMass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad * pmul;
+                                if (mixed) {
+                                    uint other = gR[j].flags;
+                                    if ((other & 4u) == 0u && ((other >> 8) & 3u) != phase) pscale *= 1.0f + gSeparation;
+                                }
                                 ax += pscale * rx; ay += pscale * ry; az += pscale * rz;
                                 if (spin) {  // curl v = (1/rho) sum m (v_i - v_j) x grad W
                                     float gx = grad * rx;
@@ -358,7 +382,7 @@ KERNEL(CSForce) {
                                     curly += dvz * gx - dvx * gz;
                                     curlz += dvx * gy - dvy * gx;
                                 }
-                                float visc = mu * gMass * gVisc * (gH - d) / (rhoj * rhoi);
+                                float visc = mu * gMass * gVisc * (gH - d) / (rhoj * rhoi) * vmul;
                                 ax += visc * (pj.vx - pi.vx);
                                 ay += visc * (pj.vy - pi.vy);
                                 az += visc * (pj.vz - pi.vz);
@@ -373,8 +397,9 @@ KERNEL(CSForce) {
 
     if ((gFlags & 2u) != 0u && pi.pressure > 0.0f) {
         // Pressure of the virtual fluid beyond each wall, mirrored from this particle.
-        float pf = gRest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (gRest * gRest));
-        float dlo0 = pi.px - gBoundsMin; float dhi0 = gBoundsMax - pi.px;
+        float pf = gRest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (gRest * gRest)) * vmul;
+)HLSL"
+    R"HLSL(        float dlo0 = pi.px - gBoundsMin; float dhi0 = gBoundsMax - pi.px;
         float dlo1 = pi.py - gBoundsMin; float dhi1 = gBoundsMax - pi.py;
         float dlo2 = pi.pz - gBoundsMin; float dhi2 = gBoundsMax - pi.pz;
         if (dlo0 < gH) ax += pf * WallForceFactor(dlo0);
@@ -397,8 +422,7 @@ KERNEL(CSForce) {
 
     if (gWellStrength != 0.0f || gWellSwirl != 0.0f) {  // repeats fluid_well_accel()
         float wx = pi.px - gWellX; float wy = pi.py - gWellY; float wz = pi.pz - gWellZ;
-)HLSL"
-    R"HLSL(        float wk = gWellStrength / max(sqrt(wx * wx + wy * wy + wz * wz), gWellRadius);
+        float wk = gWellStrength / max(sqrt(wx * wx + wy * wy + wz * wz), gWellRadius);
         ax -= wk * wx; ay -= wk * wy; az -= wk * wz;
         ay -= pi.vy;
         if (gWellSwirl != 0.0f) {
@@ -496,7 +520,8 @@ KERNEL(CSBodyIntegrate) {
     float vx = asfloat(gStats[w + 3u]); float vy = asfloat(gStats[w + 4u]); float vz = asfloat(gStats[w + 5u]);
     float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]); float qz = asfloat(gStats[w + 8u]);
     float qw = asfloat(gStats[w + 9u]);
-    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
+)HLSL"
+    R"HLSL(    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
     float mass = asfloat(gStats[w + 13u]);
     uint first = gStats[w + 14u];
     uint count = gStats[w + 15u];
@@ -515,8 +540,7 @@ KERNEL(CSBodyIntegrate) {
         float lx = gBodyData[4u * (base + k) + 0u];
         float ly = gBodyData[4u * (base + k) + 1u];
         float lz = gBodyData[4u * (base + k) + 2u];
-)HLSL"
-    R"HLSL(        float rx = r00 * lx + r01 * ly + r02 * lz;
+        float rx = r00 * lx + r01 * ly + r02 * lz;
         float ry = r10 * lx + r11 * ly + r12 * lz;
         float rz = r20 * lx + r21 * ly + r22 * lz;
         Particle sp = gA[first + k];
@@ -598,7 +622,8 @@ KERNEL(CSBodyIntegrate) {
     if (contact) { wx *= 0.95f; wy *= 0.95f; wz *= 0.95f; }  // crude wall friction on spin
 
     if (!isfinite(px + py + pz + vx + vy + vz + wx + wy + wz + qx + qy + qz + qw)) {
-        // a diverged body restarts at rest in the middle of the box
+)HLSL"
+    R"HLSL(        // a diverged body restarts at rest in the middle of the box
         float mid = 0.5f * (gBoundsMin + gBoundsMax);
         px = mid; py = mid; pz = mid;
         vx = 0.0f; vy = 0.0f; vz = 0.0f; wx = 0.0f; wy = 0.0f; wz = 0.0f;
@@ -620,8 +645,7 @@ KERNEL(CSBodySamples) {
     uint w = 4u + 16u * (uint)gBodyData[4u * k + 3u];
     float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]);
     float qz = asfloat(gStats[w + 8u]); float qw = asfloat(gStats[w + 9u]);
-)HLSL"
-    R"HLSL(    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
+    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
     float rx = (1.0f - 2.0f * (qy * qy + qz * qz)) * lx + 2.0f * (qx * qy - qz * qw) * ly + 2.0f * (qx * qz + qy * qw) * lz;
     float ry = 2.0f * (qx * qy + qz * qw) * lx + (1.0f - 2.0f * (qx * qx + qz * qz)) * ly + 2.0f * (qy * qz - qx * qw) * lz;
     float rz = 2.0f * (qx * qz - qy * qw) * lx + 2.0f * (qy * qz + qx * qw) * ly + (1.0f - 2.0f * (qx * qx + qy * qy)) * lz;

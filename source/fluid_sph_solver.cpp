@@ -157,8 +157,15 @@ public:
         float sub_dt = 0.0f;
         const std::uint32_t substeps = fluid_plan_substeps(config_, dt, max_speed_, &sub_dt);
         const FluidEmitBatch batch = fluid_plan_emit(config_, dt, particles_.size() - body_particle_count(), emit_);
-        for (std::uint32_t k = 0; k < batch.count; ++k)
-            fluid_emit_particle(config_, batch, k, particles_[(batch.first + k) % (particles_.size() - body_particle_count())]);
+        for (std::uint32_t k = 0; k < batch.count; ++k) {
+            const std::size_t i = (batch.first + k) % (particles_.size() - body_particle_count());
+            fluid_emit_particle(config_, batch, k, particles_[i]);
+            if (fluid_phased(config_) && config_.emit_phase >= 0) {
+                const auto phase = std::min<std::uint32_t>(static_cast<std::uint32_t>(config_.emit_phase), config_.phase_count - 1);
+                render_[i].flags = (render_[i].flags & ~kFluidPhaseMask) | (phase << kFluidPhaseShift);
+                render_[i].shape = phase;
+            }
+        }
         for (std::uint32_t s = 0; s < substeps; ++s) substep(sub_dt);
 
         stats_.substeps = substeps;
@@ -251,7 +258,8 @@ private:
         build_grid();
 
         // Pass 1: density + pressure (and, for a power-law fluid, each particle's apparent viscosity).
-        mu_.assign(fluid_non_newtonian(config_) ? n : 0, 0.0f);
+        mu_.assign(fluid_particle_viscosity(config_) ? n : 0, 0.0f);
+        const bool phased = fluid_phased(config_);
         const float mu_cap = fluid_viscosity_cap(config_, dt);
         parallel_for(n, threads, [&](std::size_t b, std::size_t e, unsigned) {
             for (std::size_t k = b; k < e; ++k) {
@@ -281,6 +289,11 @@ private:
                 sorted_[k].density = rho;
                 sorted_[k].pressure = pressure;
                 if (!mu_.empty()) {
+                    const FluidPhase* ph = phased ? &config_.phases[fluid_phase_of(render_[order_[k]].flags)] : nullptr;
+                    const float base = ph ? ph->viscosity : config_.viscosity;
+                    const float index = ph ? ph->flow_index : config_.flow_index;
+                    const float cap = ph ? mu_cap * ph->density_ratio : mu_cap;
+                    if (index == 1.0f) { mu_[k] = std::min(base, cap); continue; }
                     // shear rate sqrt(2 D:D), D the symmetric part of grad v = sum (m / rho0) (v_j - v_i) grad W
                     float g[9] = {};
                     for_neighbors(pi, [&](std::uint32_t j) {
@@ -296,9 +309,9 @@ private:
                     });
                     const float xy = g[1] + g[3], xz = g[2] + g[6], yz = g[5] + g[7];
                     const float shear = std::sqrt(2.0f * (g[0] * g[0] + g[4] * g[4] + g[8] * g[8]) + xy * xy + xz * xz + yz * yz);
-                    const float factor = std::clamp(std::pow(std::max(shear, 1.0e-3f) / config_.shear_ref, config_.flow_index - 1.0f),
+                    const float factor = std::clamp(std::pow(std::max(shear, 1.0e-3f) / config_.shear_ref, index - 1.0f),
                                                     config_.visc_min, config_.visc_max);
-                    mu_[k] = std::min(config_.viscosity * factor, mu_cap);
+                    mu_[k] = std::min(base * factor, cap);
                 }
             }
         });
@@ -316,7 +329,12 @@ private:
                 const bool is_object = (rs.flags & kFluidFlagObject) != 0u;
                 const bool spin = config_.spin_response > 0.0f && is_object;
                 // Buoyancy: pressure acceleration of an object scales as 1/(density ratio).
-                const float pmul = is_object ? 1.0f / std::clamp(rs.density_ratio, kFluidMinDensityRatio, kFluidMaxDensityRatio) : 1.0f;
+                // With several fluids the phase's ratio applies instead, to pressure and viscosity alike.
+                const bool mixed = phased && !is_body;
+                const std::uint32_t phase = fluid_phase_of(rs.flags);
+                const float pmul = mixed ? 1.0f / config_.phases[phase].density_ratio
+                    : is_object ? 1.0f / std::clamp(rs.density_ratio, kFluidMinDensityRatio, kFluidMaxDensityRatio) : 1.0f;
+                const float vmul = mixed ? pmul : 1.0f;
                 float curl_x = 0.0f, curl_y = 0.0f, curl_z = 0.0f;
                 const float rhoi = std::max(pi.density, 1.0e-6f);
                 const float pi_term = pi.pressure / (rhoi * rhoi);
@@ -329,7 +347,11 @@ private:
                     const float d = std::sqrt(r2);
                     const float rhoj = std::max(pj.density, 1.0e-6f);
                     const float grad = d_.spiky * (h - d) * (h - d) / d;
-                    const float pscale = -mass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad * pmul;
+                    float pscale = -mass * (pi_term + pj.pressure / (rhoj * rhoj)) * grad * pmul;
+                    if (mixed) {
+                        const std::uint32_t other = render_[order_[j]].flags;
+                        if (!(other & kFluidFlagBody) && fluid_phase_of(other) != phase) pscale *= 1.0f + config_.separation;
+                    }
                     ax += pscale * rx; ay += pscale * ry; az += pscale * rz;
                     if (spin) {  // curl v = (1/rho) sum m (v_i - v_j) x grad W
                         const float gx = grad * rx, gy = grad * ry, gz = grad * rz;
@@ -340,14 +362,14 @@ private:
                     }
                     // average of the pair's viscosities, so the force stays symmetric
                     const float mu = mu_.empty() ? config_.viscosity : 0.5f * (mu_[k] + mu_[j]);
-                    const float visc = mu * mass * d_.visc * (h - d) / (rhoj * rhoi);
+                    const float visc = mu * mass * d_.visc * (h - d) / (rhoj * rhoi) * vmul;
                     ax += visc * (pj.vx - pi.vx);
                     ay += visc * (pj.vy - pi.vy);
                     az += visc * (pj.vz - pi.vz);
                 });
                 if (config_.wall_boundary && pi.pressure > 0.0f) {
                     // Pressure of the virtual fluid beyond each wall, mirrored from this particle.
-                    const float pf = rest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (rest * rest));
+                    const float pf = rest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (rest * rest)) * vmul;
                     const float pos[3] = {pi.px, pi.py, pi.pz};
                     float* acc[3] = {&ax, &ay, &az};
                     for (int a = 0; a < 3; ++a) {

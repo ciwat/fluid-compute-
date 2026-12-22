@@ -25,6 +25,14 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
     out.well_strength = std::clamp(c.well_strength, -100.0f, 100.0f);
     out.well_radius = std::max(c.well_radius, 0.05f);
     out.emit_radius = std::clamp(c.emit_radius, 0.0f, 2.0f);
+    out.emit_phase = std::clamp(c.emit_phase, -1, kFluidMaxPhases - 1);
+    out.phase_count = std::clamp<std::uint32_t>(c.phase_count, 1, kFluidMaxPhases);
+    for (auto& ph : out.phases) {
+        ph.density_ratio = std::clamp(ph.density_ratio, 0.25f, 4.0f);
+        ph.viscosity = std::clamp(ph.viscosity, 0.0f, 10000.0f);
+        ph.flow_index = std::clamp(ph.flow_index, 0.1f, 4.0f);
+    }
+    out.separation = std::clamp(c.separation, 0.0f, 2.0f);
     if (!(c.bounds_min < c.bounds_max)) {
         out.bounds_min = previous.bounds_min;
         out.bounds_max = previous.bounds_max;
@@ -64,11 +72,21 @@ float fluid_wall_force_factor(float d, float h) {
 
 std::uint32_t fluid_plan_substeps(const FluidSPHConfig& config, float dt, float max_speed, float* sub_dt) {
     dt = std::min(dt, kFluidMaxStepDt);
-    const float dt_cfl = config.cfl * config.support_radius / (config.sound_speed + max_speed);
+    float lightest = 1.0f;  // a light phase answers pressure faster, like a higher speed of sound
+    if (fluid_phased(config))
+        for (std::uint32_t i = 0; i < config.phase_count; ++i) lightest = std::min(lightest, config.phases[i].density_ratio);
+    const float dt_cfl = config.cfl * config.support_radius / (config.sound_speed / std::sqrt(lightest) + max_speed);
     auto wanted = static_cast<std::uint32_t>(std::ceil(dt / dt_cfl));
-    if (fluid_non_newtonian(config)) {  // thickened fluid needs shorter substeps to reach its peak viscosity
+    if (fluid_particle_viscosity(config)) {  // thick fluid needs shorter substeps to reach its peak viscosity
         const float h = config.support_radius;
-        const float peak = config.viscosity * config.visc_max;
+        float peak = config.viscosity * config.visc_max;
+        if (fluid_phased(config)) {
+            peak = 0.0f;
+            for (std::uint32_t i = 0; i < config.phase_count; ++i) {
+                const FluidPhase& ph = config.phases[i];
+                peak = std::max(peak, ph.viscosity * (ph.flow_index != 1.0f ? config.visc_max : 1.0f) / ph.density_ratio);
+            }
+        }
         const float need = std::ceil(dt * 15.0f * peak / (0.5f * config.rest_density * h * h));
         wanted = std::max(wanted, static_cast<std::uint32_t>(std::min(need, 32.0f)));
     }

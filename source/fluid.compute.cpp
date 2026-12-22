@@ -385,6 +385,36 @@ static void fluid_compute_shapes(t_fluid_compute* x, t_atom_long count) {
     fluid_compute_report_errors(x);
 }
 
+// phases N
+static void fluid_compute_phases(t_fluid_compute* x, t_atom_long count) {
+    if (!x || !x->system) return;
+    x->system->set_phase_count(static_cast<std::uint32_t>(std::clamp<t_atom_long>(count, 1, 4)));
+    fluid_compute_report_errors(x);
+}
+
+// phase INDEX DENSITY_RATIO VISCOSITY [FLOW_INDEX]
+static void fluid_compute_phase(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    float v[4] = {0, 1, 50, 1};
+    bool ok = argc == 3 || argc == 4;
+    for (long i = 0; ok && i < argc; ++i) {
+        ok = atom_gettype(argv + i) != A_SYM;
+        v[i] = static_cast<float>(atom_getfloat(argv + i));
+    }
+    if (!ok || v[0] < 0.0f || !x->system->set_phase(static_cast<std::uint32_t>(v[0]), v[1], v[2], v[3]))
+        object_error((t_object*)x, "fluid.compute: phase INDEX(0-3) DENSITY_RATIO VISCOSITY [FLOW_INDEX]");
+}
+
+// fill layers | columns | mixed
+static void fluid_compute_fill(t_fluid_compute* x, t_symbol* how) {
+    if (!x || !x->system) return;
+    if (how == gensym("layers")) x->system->set_fill(ParticleSystem::Fill::Layers);
+    else if (how == gensym("columns")) x->system->set_fill(ParticleSystem::Fill::Columns);
+    else if (how == gensym("mixed")) x->system->set_fill(ParticleSystem::Fill::Mixed);
+    else object_error((t_object*)x, "fluid.compute: fill layers | columns | mixed");
+    fluid_compute_report_errors(x);
+}
+
 static void fluid_compute_assignshape(t_fluid_compute* x, t_atom_long particle, t_atom_long shape) {
     if (!x || !x->system) return;
     if (particle < 0 || shape < 0 ||
@@ -558,7 +588,7 @@ static void fluid_compute_info(t_fluid_compute* x) {
 static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, char* s) {
     if (m == ASSIST_INLET) {
         snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, instances, "
-                         "objects, shapes, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, body, clearbodies, emit, info");
+                         "objects, shapes, phases, phase, fill, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, body, clearbodies, emit, info");
         return;
     }
     switch (a) {
@@ -659,6 +689,9 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_instances, "instances", A_LONG, 0);
     fluid_compute_add(c, (method)fluid_compute_objects, "objects", A_LONG, 0);
     fluid_compute_add(c, (method)fluid_compute_shapes, "shapes", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_phases, "phases", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_phase, "phase", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_fill, "fill", A_SYM, 0);
     fluid_compute_add(c, (method)fluid_compute_assignshape, "assignshape", A_LONG, A_LONG, 0);
     fluid_compute_add(c, (method)fluid_compute_shape_scale, "shape_scale", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);
     fluid_compute_add(c, (method)fluid_compute_shape_offset, "shape_offset", A_LONG, A_FLOAT, A_FLOAT, A_FLOAT, 0);

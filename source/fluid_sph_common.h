@@ -71,6 +71,10 @@ void fluid_place_body_sample(const FluidBodyState& st, const FluidVec3& local, F
 
 // ---- non-Newtonian viscosity (the HLSL repeats this math) ------------------
 inline bool fluid_non_newtonian(const FluidSPHConfig& c) { return c.flow_index != 1.0f && c.viscosity > 0.0f; }
+inline bool fluid_phased(const FluidSPHConfig& c) { return c.phase_count > 1; }
+inline std::uint32_t fluid_phase_of(std::uint32_t flags) { return (flags & kFluidPhaseMask) >> kFluidPhaseShift; }
+// Viscosity is carried per particle for power-law fluids and for multiple fluids.
+inline bool fluid_particle_viscosity(const FluidSPHConfig& c) { return fluid_phased(c) || fluid_non_newtonian(c); }
 // Largest viscosity the explicit integrator stays well inside stability with, for this substep.
 float fluid_viscosity_cap(const FluidSPHConfig& config, float sub_dt);
 

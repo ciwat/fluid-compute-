@@ -1057,6 +1057,51 @@ static void test_ghosts_and_well() {
     CHECK(std::abs(my - 0.5f) < 0.3f && std::abs(mx) < 0.3f && std::abs(mz) < 0.3f, "centre %.2f %.2f %.2f", mx, my, mz);
 }
 
+// Mean height of each phase's particles, read back through the instance output.
+static std::vector<float> phase_heights(ParticleSystem& ps, std::uint32_t phases, std::vector<std::size_t>* counts = nullptr) {
+    std::vector<InstanceGroup> groups;
+    ps.build_instances(groups);
+    std::vector<float> y(phases, 0.0f);
+    for (std::uint32_t k = 0; k < phases; ++k) {
+        for (std::size_t i = 0; i < groups[k].count(); ++i) y[k] += groups[k].position[3 * i + 1];
+        y[k] /= static_cast<float>(groups[k].count());
+        if (counts) counts->push_back(groups[k].count());
+    }
+    return y;
+}
+
+static void test_multifluid() {
+    std::printf("multiple fluids\n");
+    ParticleSystem ps(3000);
+    ps.set_bounds(-1.5f, 1.5f);
+    ps.set_param("substeps", 6.0f);
+    ps.set_shape_count(3);
+    ps.set_object_count(3000);
+    ps.set_phase_count(3);
+    ps.set_phase(0, 0.7f, 40.0f, 1.0f);   // light on the bottom, heavy on top: they must swap
+    ps.set_phase(1, 1.0f, 40.0f, 0.6f);
+    ps.set_phase(2, 1.6f, 120.0f, 1.0f);
+    ps.set_fill(ParticleSystem::Fill::Layers);
+    ps.reset();
+    std::vector<std::size_t> counts;
+    const auto before = phase_heights(ps, 3, &counts);
+    CHECK(counts[0] == 1000 && counts[1] == 1000 && counts[2] == 1000, "shares %zu %zu %zu", counts[0], counts[1], counts[2]);
+    CHECK(before[0] < before[1] && before[1] < before[2], "layers %.2f %.2f %.2f", before[0], before[1], before[2]);
+    for (int f = 0; f < 600; ++f) ps.step(0.02f);
+    const auto after = phase_heights(ps, 3);
+    CHECK(after[2] < after[1] && after[1] < after[0], "heavy should sink: %.2f %.2f %.2f", after[0], after[1], after[2]);
+    CHECK(ps.stats().max_speed < 10.0f && ps.take_error().empty(), "speed %.1f", ps.stats().max_speed);
+    ps.set_object_count(600);
+    counts.clear();
+    phase_heights(ps, 3, &counts);
+    CHECK(counts[0] + counts[1] + counts[2] == 600, "objects");
+    ps.set_phase_count(1);
+    ps.set_shape_count(1);
+    std::vector<InstanceGroup> one;
+    ps.build_instances(one);
+    CHECK(one.size() == 1 && one[0].count() == 600, "back to one fluid");
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -1085,6 +1130,7 @@ int main() {
     test_power_law();
     test_pour_and_stirrer();
     test_ghosts_and_well();
+    test_multifluid();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }
