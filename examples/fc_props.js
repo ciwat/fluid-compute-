@@ -45,13 +45,20 @@ function define(name, col, parts, more) {
         part(TORUS, [0.52, 0, 0], [0.2, 0.065], { rot: [90, 0, 0] })]);
     define("goblet", [0.95, 0.75, 0.3], [
         part(BOWL, [0, 0.3, 0], [0.38]), part(CAPSULE, [0, -0.3, 0], [0.065, 0.2]), cylinder([0, -0.55, 0], 0.28, 0.05)]);
-    define("nose", skin, [
-        part(CAPSULE, [0, 0.12, 0.02], [0.11, 0.27], { rot: [-30, 0, 0] }), part(SPHERE, [0, -0.17, 0.18], [0.17]),
-        part(SPHERE, [-0.17, -0.23, 0.07], [0.12]), part(SPHERE, [0.17, -0.23, 0.07], [0.12]),
-        part(SHELL, [-0.09, -0.36, 0.1], [0.07, 0.08, 0.06], { col: [0.7, 0.4, 0.32] }),
-        part(SHELL, [0.09, -0.36, 0.1], [0.07, 0.08, 0.06], { col: [0.7, 0.4, 0.32] }),
-        slab([0, -0.02, -0.13], 0.34, 0.48, 0.06)],
-        { emit: { at: [0, -0.47, 0.13], dir: [0, -0.8, 0.6], speed: 5, every: 4, lasts: 0.16 } });
+    var shade = [0.8, 0.52, 0.4], white = [0.96, 0.96, 0.98];
+    define("nose", skin, [     // on a face, so that it reads as one
+        part(ELLIPSOID, [0, -0.02, -0.14], [0.5, 0.6, 0.1], { col: [0.96, 0.74, 0.6] }),
+        part(CONE, [0, 0.03, 0.02], [0.15, 0.22, 0.055], { rot: [-22, 0, 0] }),
+        part(ELLIPSOID, [0, -0.17, 0.11], [0.13, 0.1, 0.12]),
+        part(ELLIPSOID, [-0.13, -0.19, 0.04], [0.09, 0.075, 0.09]), part(ELLIPSOID, [0.13, -0.19, 0.04], [0.09, 0.075, 0.09]),
+        part(ELLIPSOID, [-0.065, -0.265, 0.09], [0.045, 0.045, 0.045], { col: dark }),
+        part(ELLIPSOID, [0.065, -0.265, 0.09], [0.045, 0.045, 0.045], { col: dark }),
+        part(SPHERE, [-0.22, 0.2, -0.04], [0.075], { col: white }), part(SPHERE, [0.22, 0.2, -0.04], [0.075], { col: white }),
+        part(SPHERE, [-0.22, 0.2, 0.035], [0.045], { col: dark }), part(SPHERE, [0.22, 0.2, 0.035], [0.045], { col: dark }),
+        part(CAPSULE, [-0.22, 0.32, -0.04], [0.045, 0.09], { rot: [0, 0, 80], col: shade }),
+        part(CAPSULE, [0.22, 0.32, -0.04], [0.045, 0.09], { rot: [0, 0, 100], col: shade }),
+        part(CAPSULE, [0, -0.43, -0.02], [0.045, 0.15], { rot: [0, 0, 90], col: [0.72, 0.28, 0.3] })],
+        { emit: { at: [0, -0.34, 0.13], dir: [0, -0.8, 0.6], speed: 5, every: 4, lasts: 0.16 } });
     define("tear duct", skin, [
         part(SPHERE, [0, 0, 0], [0.34], { col: [0.96, 0.96, 0.98] }), part(SPHERE, [0, 0, 0.29], [0.13], { col: [0.2, 0.45, 0.75] }),
         part(SPHERE, [0, 0, 0.39], [0.055], { col: dark }),
