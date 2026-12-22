@@ -267,7 +267,7 @@ Up to four fluids in one box (the patch uses three), each with its own particle 
 
 - `phases N` - number of fluids, dealt equal shares of the particles
 - `phase I DENSITY VISCOSITY [FLOW]` - per fluid: density ratio 0.25-4 (higher sinks), viscosity, power-law flow index
-- `fill layers | columns | mixed` - how the particles are dealt
+- `fill layers | columns | mixed | core | diagonal | slabs | sectors | stripes | checker` - how the particles are dealt
 - `param separation S` - 0-2, extra pressure between unlike fluids
 - `param pour_phase I` - which fluid `pour` emits (-1 keeps each particle's own)
 

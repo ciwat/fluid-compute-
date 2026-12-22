@@ -61,7 +61,9 @@ public:
     void build_instances(std::vector<InstanceGroup>& groups);
 
     // ---- multiple fluids ----
-    enum class Fill { Layers, Columns, Mixed };  // bottom to top, left to right (-x to +x), or shuffled
+    // Layers bottom to top, columns -x to +x, mixed shuffled, core inside to outside, diagonal low-left to
+    // high-right, slabs back to front, sectors pie slices round the centre; stripes and checker repeat.
+    enum class Fill { Layers, Columns, Mixed, Core, Diagonal, Slabs, Sectors, Stripes, Checker };
     // 1..4 fluids, dealt equal shares of the particles by the current fill. With more than one,
     // objects are grouped by phase (shape index = phase), so set_shape_count() at least as high.
     void set_phase_count(std::uint32_t phases);

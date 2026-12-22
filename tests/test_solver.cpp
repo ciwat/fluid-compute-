@@ -1091,6 +1091,14 @@ static void test_multifluid() {
     const auto after = phase_heights(ps, 3);
     CHECK(after[2] < after[1] && after[1] < after[0], "heavy should sink: %.2f %.2f %.2f", after[0], after[1], after[2]);
     CHECK(ps.stats().max_speed < 10.0f && ps.take_error().empty(), "speed %.1f", ps.stats().max_speed);
+    for (int f = 0; f < 9; ++f) {
+        ps.set_fill(static_cast<ParticleSystem::Fill>(f));
+        ps.reset();
+        counts.clear();
+        phase_heights(ps, 3, &counts);
+        CHECK(counts[0] + counts[1] + counts[2] == 3000 && counts[0] > 500 && counts[1] > 500 && counts[2] > 500,
+              "fill %d shares %zu %zu %zu", f, counts[0], counts[1], counts[2]);
+    }
     ps.set_object_count(600);
     counts.clear();
     phase_heights(ps, 3, &counts);

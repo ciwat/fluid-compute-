@@ -405,14 +405,18 @@ static void fluid_compute_phase(t_fluid_compute* x, t_symbol*, long argc, t_atom
         object_error((t_object*)x, "fluid.compute: phase INDEX(0-3) DENSITY_RATIO VISCOSITY [FLOW_INDEX]");
 }
 
-// fill layers | columns | mixed
+// fill layers | columns | mixed | core | diagonal | slabs | sectors | stripes | checker
 static void fluid_compute_fill(t_fluid_compute* x, t_symbol* how) {
     if (!x || !x->system) return;
-    if (how == gensym("layers")) x->system->set_fill(ParticleSystem::Fill::Layers);
-    else if (how == gensym("columns")) x->system->set_fill(ParticleSystem::Fill::Columns);
-    else if (how == gensym("mixed")) x->system->set_fill(ParticleSystem::Fill::Mixed);
-    else object_error((t_object*)x, "fluid.compute: fill layers | columns | mixed");
-    fluid_compute_report_errors(x);
+    static const char* const names[] = {"layers", "columns", "mixed", "core", "diagonal",
+                                        "slabs", "sectors", "stripes", "checker"};  // order of ParticleSystem::Fill
+    for (int i = 0; i < 9; ++i)
+        if (how == gensym(names[i])) {
+            x->system->set_fill(static_cast<ParticleSystem::Fill>(i));
+            fluid_compute_report_errors(x);
+            return;
+        }
+    object_error((t_object*)x, "fluid.compute: fill layers|columns|mixed|core|diagonal|slabs|sectors|stripes|checker");
 }
 
 static void fluid_compute_assignshape(t_fluid_compute* x, t_atom_long particle, t_atom_long shape) {

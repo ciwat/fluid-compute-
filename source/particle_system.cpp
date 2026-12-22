@@ -78,11 +78,36 @@ void ParticleSystem::deal_phases(std::vector<FluidRenderState>& state) const {
     const std::uint32_t phases = solver_->config().phase_count;
     const std::size_t n = std::min({state.size(), positions_.size(), static_cast<std::size_t>(count_)});
     if (phases <= 1 || n == 0) return;
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    for (std::size_t i = 0; i < n; ++i) {
+        const float p[3] = {positions_[i].x, positions_[i].y, positions_[i].z};
+        for (int a = 0; a < 3; ++a) { lo[a] = std::min(lo[a], p[a]); hi[a] = std::max(hi[a], p[a]); }
+    }
+    const float cx = 0.5f * (lo[0] + hi[0]), cy = 0.5f * (lo[1] + hi[1]), cz = 0.5f * (lo[2] + hi[2]);
+    constexpr float kStripe = 0.4f;  // width of stripes and checker cells, metres
+    if (fill_ == Fill::Stripes || fill_ == Fill::Checker) {
+        for (std::size_t i = 0; i < n; ++i) {
+            auto cell = static_cast<std::uint32_t>((positions_[i].x - lo[0]) / kStripe);
+            if (fill_ == Fill::Checker)
+                cell += static_cast<std::uint32_t>((positions_[i].y - lo[1]) / kStripe)
+                      + static_cast<std::uint32_t>((positions_[i].z - lo[2]) / kStripe);
+            state[i].flags = (state[i].flags & ~kFluidPhaseMask) | ((cell % phases) << kFluidPhaseShift);
+        }
+        return;
+    }
     std::vector<std::pair<float, std::size_t>> order(n);
     for (std::size_t i = 0; i < n; ++i) {
-        const auto mixed = static_cast<std::uint32_t>(i) * 2654435761u;  // scattered but repeatable
-        const float key = fill_ == Fill::Layers ? positions_[i].y
-                        : fill_ == Fill::Columns ? positions_[i].x : static_cast<float>(mixed >> 8);
+        const float x = positions_[i].x - cx, y = positions_[i].y - cy, z = positions_[i].z - cz;
+        float key = 0.0f;
+        switch (fill_) {
+            case Fill::Layers:   key = y; break;
+            case Fill::Columns:  key = x; break;
+            case Fill::Core:     key = x * x + y * y + z * z; break;
+            case Fill::Diagonal: key = x + y; break;
+            case Fill::Slabs:    key = z; break;
+            case Fill::Sectors:  key = std::atan2(z, x); break;
+            default:             key = static_cast<float>((static_cast<std::uint32_t>(i) * 2654435761u) >> 8); break;
+        }
         order[i] = {key, i};
     }
     std::sort(order.begin(), order.end());
