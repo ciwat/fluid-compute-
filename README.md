@@ -175,8 +175,8 @@ WCSPH treats the fluid as slightly compressible, which only holds if `c` is well
 Per-fluid gravity: `phase INDEX RATIO VISCOSITY FLOW GRAVITY` (GRAVITY -1..2, default 1; below 1 is also
 dragged, negative rises like a vapour). `phases N DEALT` makes `fill` hand out only the first DEALT of N.
 
-Static props: `prim INDEX TYPE x y z qx qy qz qw a b c thick spin(3) pivot(3) pull swirl vel(3)` places one
-of up to 96 solid shapes (sphere, box, capsule, cone, shell, torus, bowl, ellipsoid) that push fluid and
+Static props (TYPE + 8 moves the fluid but lets rigid bodies through): `prim INDEX TYPE x y z qx qy qz qw a b c thick spin(3) pivot(3) pull swirl vel(3)` places one
+of up to 256 solid shapes (sphere, box, capsule, cone, shell, torus, bowl, ellipsoid) that push fluid and
 bodies aside on both backends; `prim off` removes them all.
 
 ## Solver
@@ -327,7 +327,7 @@ collide with it. Lawnmower, gravity crystal, water wheel, egg beater and windmil
 (`spin x` sets the speed, 0 stops them); the crystal also pulls fluid toward it; the tear duct drips
 and the nose sneezes while no pour is running. `load model` takes your own GLB or OBJ (no Draco or meshopt compression, up to 300000 triangles, textures from GLB only). Its triangles are drawn
 and up to 48 boxes around its surface collide. Objects are saved with the scene and can be dropped or
-removed from the timeline. Limit 10 objects, 96 parts. Needs the external with the `prim` message and
+removed from the timeline. Limit 24 objects, 256 parts. Needs the external with the `prim` message and
 `fc_props.js` next to the patch. In liquid-surface mode objects are drawn over the liquid, so lower
 `object opacity` to see what is under it.
 
@@ -348,13 +348,25 @@ render until it condenses.
 
 - `physical`: the next object dropped (or the selected one, with `move to these values`) is a rigid body.
   It falls, floats or sinks by `weight` (under 1 floats), and is pushed by the fluid and the hand.
-  Spinning parts stop turning, emitters stop dripping, and melting or evaporating it fixes it in place.
-  Needs the external with the `bodypart` / `bodymake` / `poses` messages.
+  Spinning parts keep turning and stir the fluid while the body floats. Emitters stop dripping, and melting
+  or evaporating it fixes it in place. Needs the newest external; an older one is told apart by its `poses`
+  reply, and then floating objects keep still.
+- Stirring is one way: blades push the fluid but do not propel or counter-turn the body, and they pass
+  through other floating and static objects. The still parts of an object form its body; egg beater, water
+  wheel and gravity crystal have none, so they float on a small hidden core along the axle.
 - Textures: a GLB's base colour image (PNG or JPEG) is copied to `fc_texture_<name>` beside the patch and
   drawn on the model. One texture per model. `flip texture` turns it over if it lands upside down.
 - `PARTICLE OPACITY`: one slider each for fluids A, B, C (models and liquid surface) and the vapour.
 - The hand is sent every frame on its own ghost (index 1), so restarts, agitator changes and timeline
   events no longer switch it off. It stays on until `hand off`, and its pad covers the container.
+
+## Wide limits
+
+Sliders and number boxes accept much more than the presets use: object size 0.1 to 5, body weight 0.1 to 20,
+lens 5 to 150 degrees, liquid detail 0.25 to 3, melt amount 1 to 8000, density 0.1 to 10, flow index 0.05
+to 8, viscosity to 10000, gravity -4 to 4, separation to 6, well strength -400 to 400. Extreme fluid
+settings are kept stable by taking more substeps (up to 24 in the builder), which costs frame rate. If the
+picture boils or the frame rate drops, bring the last change back.
 
 ## Screen shape (fluid_multi, fluid_combo, fluid_builder)
 

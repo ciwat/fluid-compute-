@@ -102,7 +102,7 @@ function path(seconds, aimy) {
 }
 
 function lens(degrees) {
-    var d = Math.max(10, Math.min(100, degrees));
+    var d = Math.max(5, Math.min(150, degrees));
     outlet(0, "lens_angle", d);
     outlet(1, "param", "tanhalf", Math.tan(d * Math.PI / 360));
 }

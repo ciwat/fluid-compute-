@@ -563,7 +563,7 @@ static void fluid_compute_prim(t_fluid_compute* x, t_symbol*, long argc, t_atom*
     if (argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == gensym("off")) {
         x->system->clear_props();
     } else if (fluid_compute_numbers(argc, argv, v, 24) && v[0] >= 0 && v[0] < kFluidMaxProps && v[1] >= 0 &&
-               v[1] < kPropTypeCount) {
+               v[1] < 2 * kPropFluidOnly) {
         FluidProp p;
         p.type = v[1];
         p.cx = v[2]; p.cy = v[3]; p.cz = v[4];
@@ -575,7 +575,7 @@ static void fluid_compute_prim(t_fluid_compute* x, t_symbol*, long argc, t_atom*
         p.vx = v[21]; p.vy = v[22]; p.vz = v[23];
         x->system->set_prop(static_cast<int>(v[0]), p);
     } else {
-        object_error((t_object*)x, "fluid.compute: prim INDEX(0-95) TYPE(0-7) and 22 numbers, or prim off");
+        object_error((t_object*)x, "fluid.compute: prim INDEX(0-255) TYPE(0-15) and 22 numbers, or prim off");
     }
 }
 
@@ -615,11 +615,12 @@ static void fluid_compute_bodydrop(t_fluid_compute* x, t_atom_long tag) {
 static void fluid_compute_poses(t_fluid_compute* x) {
     if (!x || !x->system) return;
     for (const auto& p : x->system->body_poses()) {
-        t_atom a[8];
+        t_atom a[9];
         atom_setlong(a, p.tag);
+        atom_setlong(a + 8, 2);  // 2: fluid-only parts (type + 8) are accepted
         const float v[7] = {p.x, p.y, p.z, p.qx, p.qy, p.qz, p.qw};
         for (int i = 0; i < 7; ++i) atom_setfloat(a + 1 + i, v[i]);
-        fluid_compute_status(x, "pose", 8, a);
+        fluid_compute_status(x, "pose", 9, a);
     }
 }
 

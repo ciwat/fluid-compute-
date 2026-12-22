@@ -56,11 +56,11 @@ function winsize(w, h) {
     buffers(w, h);
 }
 
-function wide(w) { customw = even(Math.min(4096, w)); if (PRESETS[choice] === "custom") { out_w = customw; apply(); } }
-function high(h) { customh = even(Math.min(4096, h)); if (PRESETS[choice] === "custom") { out_h = customh; apply(); } }
+function wide(w) { customw = even(Math.min(8192, w)); if (PRESETS[choice] === "custom") { out_w = customw; apply(); } }
+function high(h) { customh = even(Math.min(8192, h)); if (PRESETS[choice] === "custom") { out_h = customh; apply(); } }
 function preview(h) { maxhigh = Math.max(240, h); apply(); }
 function detail(q) {
-    quality = Math.max(0.5, Math.min(2, q));
+    quality = Math.max(0.25, Math.min(3, q));
     seen = "";
     if (PRESETS[choice] !== "follow window") buffers(out_w, out_h);
 }

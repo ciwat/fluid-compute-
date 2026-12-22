@@ -13,33 +13,33 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
     out.viscosity = std::max(c.viscosity, 0.0f);
     out.restitution = std::clamp(c.restitution, 0.0f, 1.0f);
     out.cfl = std::clamp(c.cfl, 0.05f, 1.0f);
-    out.max_substeps = std::clamp<std::uint32_t>(c.max_substeps, 1, 32);
+    out.max_substeps = std::clamp<std::uint32_t>(c.max_substeps, 1, 64);
     out.threads = std::min<std::uint32_t>(c.threads, 16);
     out.spin_response = std::max(c.spin_response, 0.0f);
-    out.flow_index = std::clamp(c.flow_index, 0.1f, 4.0f);
+    out.flow_index = std::clamp(c.flow_index, 0.05f, 8.0f);
     out.shear_ref = std::max(c.shear_ref, 1.0e-2f);
     out.visc_min = std::clamp(c.visc_min, 0.0f, 1000.0f);
     out.visc_max = std::clamp(c.visc_max, out.visc_min, 1000.0f);
     out.stir_radius = std::max(c.stir_radius, 0.0f);
-    for (auto& g : out.ghosts) g.radius = std::clamp(g.radius, 0.0f, 3.0f);
-    out.well_strength = std::clamp(c.well_strength, -100.0f, 100.0f);
+    for (auto& g : out.ghosts) g.radius = std::clamp(g.radius, 0.0f, 6.0f);
+    out.well_strength = std::clamp(c.well_strength, -400.0f, 400.0f);
     out.well_radius = std::max(c.well_radius, 0.05f);
-    out.emit_radius = std::clamp(c.emit_radius, 0.0f, 2.0f);
+    out.emit_radius = std::clamp(c.emit_radius, 0.0f, 4.0f);
     out.emit_phase = std::clamp(c.emit_phase, -1, kFluidMaxPhases - 1);
     out.phase_count = std::clamp<std::uint32_t>(c.phase_count, 1, kFluidMaxPhases);
     for (auto& ph : out.phases) {
-        ph.density_ratio = std::clamp(ph.density_ratio, 0.25f, 4.0f);
+        ph.density_ratio = std::clamp(ph.density_ratio, 0.1f, 10.0f);
         ph.viscosity = std::clamp(ph.viscosity, 0.0f, 10000.0f);
-        ph.flow_index = std::clamp(ph.flow_index, 0.1f, 4.0f);
-        ph.gravity = std::clamp(ph.gravity, -1.0f, 2.0f);
+        ph.flow_index = std::clamp(ph.flow_index, 0.05f, 8.0f);
+        ph.gravity = std::clamp(ph.gravity, -4.0f, 4.0f);
     }
-    out.separation = std::clamp(c.separation, 0.0f, 2.0f);
+    out.separation = std::clamp(c.separation, 0.0f, 6.0f);
     out.prop_count = std::min<std::uint32_t>(c.prop_count, kFluidMaxProps);
     for (std::uint32_t i = 0; i < out.prop_count; ++i) {
         FluidProp& s = out.props[i];
-        s.type = static_cast<float>(std::clamp(static_cast<int>(s.type), 0, static_cast<int>(kPropTypeCount) - 1));
-        s.a = std::clamp(s.a, 0.01f, 5.0f); s.b = std::clamp(s.b, 0.01f, 5.0f); s.c = std::clamp(s.c, 0.0f, 5.0f);
-        if (static_cast<int>(s.type) == kPropBox || static_cast<int>(s.type) == kPropEllipsoid) s.c = std::max(s.c, 0.01f);
+        s.type = static_cast<float>(std::clamp(static_cast<int>(s.type), 0, 2 * kPropFluidOnly - 1));
+        s.a = std::clamp(s.a, 0.01f, 10.0f); s.b = std::clamp(s.b, 0.01f, 10.0f); s.c = std::clamp(s.c, 0.0f, 10.0f);
+        if (fluid_prop_kind(s.type) == kPropBox || fluid_prop_kind(s.type) == kPropEllipsoid) s.c = std::max(s.c, 0.01f);
         s.thick = std::clamp(s.thick, 0.0f, 1.0f);
         s.bound = fluid_prop_bound(s);
     }
@@ -98,7 +98,7 @@ std::uint32_t fluid_plan_substeps(const FluidSPHConfig& config, float dt, float 
             }
         }
         const float need = std::ceil(dt * 15.0f * peak / (0.5f * config.rest_density * h * h));
-        wanted = std::max(wanted, static_cast<std::uint32_t>(std::min(need, 32.0f)));
+        wanted = std::max(wanted, static_cast<std::uint32_t>(std::min(need, 64.0f)));
     }
     const std::uint32_t substeps = std::clamp<std::uint32_t>(wanted, 1, config.max_substeps);
     *sub_dt = dt / static_cast<float>(substeps);
@@ -310,7 +310,7 @@ int fluid_ghost_count(const FluidSPHConfig& c) {
 }
 
 float fluid_prop_bound(const FluidProp& s) {
-    switch (static_cast<int>(s.type)) {
+    switch (fluid_prop_kind(s.type)) {
         case kPropSphere: return s.a;
         case kPropBox: return std::sqrt(s.a * s.a + s.b * s.b + s.c * s.c);
         case kPropCapsule: return s.a + s.b;
@@ -330,7 +330,7 @@ float fluid_prop_distance(const FluidProp& s, float x, float y, float z) {
     const float px = rx + qw * tx + (qy * tz - qz * ty);
     const float py = ry + qw * ty + (qz * tx - qx * tz);
     const float pz = rz + qw * tz + (qx * ty - qy * tx);
-    const int type = static_cast<int>(s.type);
+    const int type = fluid_prop_kind(s.type);
     const float radial = std::sqrt(px * px + pz * pz);
     if (type == kPropSphere) return std::sqrt(radial * radial + py * py) - s.a;
     if (type == kPropBox) {
@@ -425,7 +425,7 @@ float fluid_prop_depth(const FluidSPHConfig& c, float x, float y, float z, float
     float depth = 0.0f;
     for (std::uint32_t i = 0; i < c.prop_count; ++i) {
         const FluidProp& s = c.props[i];
-        if (!prop_near(s, x, y, z, margin)) continue;
+        if (s.type >= kPropFluidOnly || !prop_near(s, x, y, z, margin)) continue;
         const float d = margin - fluid_prop_distance(s, x, y, z);
         if (d > depth) { depth = d; prop_normal(s, x, y, z, out_normal); }
     }

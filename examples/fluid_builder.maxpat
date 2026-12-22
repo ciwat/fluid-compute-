@@ -6463,8 +6463,50 @@
             22.0
           ],
           "numinlets": 1,
-          "numoutlets": 117,
+          "numoutlets": 159,
           "outlettype": [
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
             "",
             "",
             "",
@@ -6583,7 +6625,7 @@
             "",
             ""
           ],
-          "text": "route fc dir shade sep u0 u1 u2 lk0 lk1 lk2 sf0 sf1 sf2 m0 m1 m2 g0 g1 g2 d0 d1 d2 isoT isoA isoL isoR isoGn isoB blendm isoD isoW mC0 mC1 mC2 mL0 mL1 mL2 mM0 mM1 mM2 mFill mSize mAg mFo mGr mPo mBo mCam mIso mN mScene mWhat mVal mEv eAt eLoop eOn eRec eClk cdist chgt cang cspin caim clens cshake cglide mObj mPlaced dx dz dlift dsize dyaw dpitch droll dspin dfall om0 om1 om2 om3 om4 om5 om6 om7 om8 om9 os0 os1 os2 os3 os4 os5 os6 os7 os8 os9 mInto fxdur fxamt g3 dphys dweight dflip opv tx0 tx1 tx2 tx3 tx4 tx5 tx6 tx7 tx8 tx9"
+          "text": "route fc dir shade sep u0 u1 u2 lk0 lk1 lk2 sf0 sf1 sf2 m0 m1 m2 g0 g1 g2 d0 d1 d2 isoT isoA isoL isoR isoGn isoB blendm isoD isoW mC0 mC1 mC2 mL0 mL1 mL2 mM0 mM1 mM2 mFill mSize mAg mFo mGr mPo mBo mCam mIso mN mScene mWhat mVal mEv eAt eLoop eOn eRec eClk cdist chgt cang cspin caim clens cshake cglide mObj mPlaced dx dz dlift dsize dyaw dpitch droll dspin dfall om0 om1 om2 om3 om4 om5 om6 om7 om8 om9 om10 om11 om12 om13 om14 om15 om16 om17 om18 om19 om20 om21 om22 om23 os0 os1 os2 os3 os4 os5 os6 os7 os8 os9 os10 os11 os12 os13 os14 os15 os16 os17 os18 os19 os20 os21 os22 os23 mInto fxdur fxamt g3 dphys dweight dflip opv tx0 tx1 tx2 tx3 tx4 tx5 tx6 tx7 tx8 tx9 tx10 tx11 tx12 tx13 tx14 tx15 tx16 tx17 tx18 tx19 tx20 tx21 tx22 tx23"
         }
       },
       {
@@ -12950,6 +12992,272 @@
       },
       {
         "box": {
+          "id": "om10",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            2860.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx10"
+        }
+      },
+      {
+        "box": {
+          "id": "om11",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            2886.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx11"
+        }
+      },
+      {
+        "box": {
+          "id": "om12",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            2912.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx12"
+        }
+      },
+      {
+        "box": {
+          "id": "om13",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            2938.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx13"
+        }
+      },
+      {
+        "box": {
+          "id": "om14",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            2964.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx14"
+        }
+      },
+      {
+        "box": {
+          "id": "om15",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            2990.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx15"
+        }
+      },
+      {
+        "box": {
+          "id": "om16",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3016.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx16"
+        }
+      },
+      {
+        "box": {
+          "id": "om17",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3042.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx17"
+        }
+      },
+      {
+        "box": {
+          "id": "om18",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3068.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx18"
+        }
+      },
+      {
+        "box": {
+          "id": "om19",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3094.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx19"
+        }
+      },
+      {
+        "box": {
+          "id": "om20",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3120.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx20"
+        }
+      },
+      {
+        "box": {
+          "id": "om21",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3146.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx21"
+        }
+      },
+      {
+        "box": {
+          "id": "om22",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3172.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx22"
+        }
+      },
+      {
+        "box": {
+          "id": "om23",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3198.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx23"
+        }
+      },
+      {
+        "box": {
           "id": "os0",
           "maxclass": "newobj",
           "patching_rect": [
@@ -13126,6 +13434,272 @@
           "patching_rect": [
             640.0,
             2834.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os10",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            2860.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os11",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            2886.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os12",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            2912.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os13",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            2938.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os14",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            2964.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os15",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            2990.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os16",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3016.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os17",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3042.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os18",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3068.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os19",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3094.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os20",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3120.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os21",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3146.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os22",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3172.0,
+            600.0,
+            22.0
+          ],
+          "numinlets": 9,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+        }
+      },
+      {
+        "box": {
+          "id": "os23",
+          "maxclass": "newobj",
+          "patching_rect": [
+            640.0,
+            3198.0,
             600.0,
             22.0
           ],
@@ -15138,6 +15712,272 @@
             ""
           ],
           "text": "jit.gl.texture multi_world @name fc_tx9 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx10",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3260.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx10 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx11",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3286.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx11 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx12",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3312.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx12 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx13",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3338.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx13 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx14",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3364.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx14 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx15",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3390.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx15 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx16",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3416.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx16 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx17",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3442.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx17 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx18",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3468.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx18 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx19",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3494.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx19 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx20",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3520.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx20 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx21",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3546.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx21 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx22",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3572.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx22 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx23",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3598.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx23 @rectangle 0"
         }
       },
       {
@@ -20405,7 +21245,7 @@
         "patchline": {
           "source": [
             "rt",
-            101
+            129
           ],
           "destination": [
             "g3",
@@ -23816,7 +24656,7 @@
             88
           ],
           "destination": [
-            "os0",
+            "om10",
             0
           ]
         }
@@ -23828,7 +24668,7 @@
             89
           ],
           "destination": [
-            "os1",
+            "om11",
             0
           ]
         }
@@ -23840,7 +24680,7 @@
             90
           ],
           "destination": [
-            "os2",
+            "om12",
             0
           ]
         }
@@ -23852,7 +24692,7 @@
             91
           ],
           "destination": [
-            "os3",
+            "om13",
             0
           ]
         }
@@ -23864,7 +24704,7 @@
             92
           ],
           "destination": [
-            "os4",
+            "om14",
             0
           ]
         }
@@ -23876,7 +24716,7 @@
             93
           ],
           "destination": [
-            "os5",
+            "om15",
             0
           ]
         }
@@ -23888,7 +24728,7 @@
             94
           ],
           "destination": [
-            "os6",
+            "om16",
             0
           ]
         }
@@ -23900,7 +24740,7 @@
             95
           ],
           "destination": [
-            "os7",
+            "om17",
             0
           ]
         }
@@ -23912,7 +24752,7 @@
             96
           ],
           "destination": [
-            "os8",
+            "om18",
             0
           ]
         }
@@ -23924,7 +24764,343 @@
             97
           ],
           "destination": [
+            "om19",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            98
+          ],
+          "destination": [
+            "om20",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            99
+          ],
+          "destination": [
+            "om21",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            100
+          ],
+          "destination": [
+            "om22",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            101
+          ],
+          "destination": [
+            "om23",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            102
+          ],
+          "destination": [
+            "os0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            103
+          ],
+          "destination": [
+            "os1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            104
+          ],
+          "destination": [
+            "os2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            105
+          ],
+          "destination": [
+            "os3",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            106
+          ],
+          "destination": [
+            "os4",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            107
+          ],
+          "destination": [
+            "os5",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            108
+          ],
+          "destination": [
+            "os6",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            109
+          ],
+          "destination": [
+            "os7",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            110
+          ],
+          "destination": [
+            "os8",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            111
+          ],
+          "destination": [
             "os9",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            112
+          ],
+          "destination": [
+            "os10",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            113
+          ],
+          "destination": [
+            "os11",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            114
+          ],
+          "destination": [
+            "os12",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            115
+          ],
+          "destination": [
+            "os13",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            116
+          ],
+          "destination": [
+            "os14",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            117
+          ],
+          "destination": [
+            "os15",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            118
+          ],
+          "destination": [
+            "os16",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            119
+          ],
+          "destination": [
+            "os17",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            120
+          ],
+          "destination": [
+            "os18",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            121
+          ],
+          "destination": [
+            "os19",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            122
+          ],
+          "destination": [
+            "os20",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            123
+          ],
+          "destination": [
+            "os21",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            124
+          ],
+          "destination": [
+            "os22",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            125
+          ],
+          "destination": [
+            "os23",
             0
           ]
         }
@@ -24569,7 +25745,7 @@
         "patchline": {
           "source": [
             "rt",
-            101
+            129
           ],
           "destination": [
             "g3",
@@ -24689,7 +25865,7 @@
         "patchline": {
           "source": [
             "rt",
-            98
+            126
           ],
           "destination": [
             "mInto",
@@ -24725,7 +25901,7 @@
         "patchline": {
           "source": [
             "rt",
-            99
+            127
           ],
           "destination": [
             "fxdur",
@@ -24761,7 +25937,7 @@
         "patchline": {
           "source": [
             "rt",
-            100
+            128
           ],
           "destination": [
             "fxamt",
@@ -24869,7 +26045,7 @@
         "patchline": {
           "source": [
             "rt",
-            102
+            130
           ],
           "destination": [
             "dphys",
@@ -24905,7 +26081,7 @@
         "patchline": {
           "source": [
             "rt",
-            103
+            131
           ],
           "destination": [
             "dweight",
@@ -24941,7 +26117,7 @@
         "patchline": {
           "source": [
             "rt",
-            104
+            132
           ],
           "destination": [
             "dflip",
@@ -24977,7 +26153,7 @@
         "patchline": {
           "source": [
             "rt",
-            106
+            134
           ],
           "destination": [
             "tx0",
@@ -24989,7 +26165,7 @@
         "patchline": {
           "source": [
             "rt",
-            107
+            135
           ],
           "destination": [
             "tx1",
@@ -25001,7 +26177,7 @@
         "patchline": {
           "source": [
             "rt",
-            108
+            136
           ],
           "destination": [
             "tx2",
@@ -25013,7 +26189,7 @@
         "patchline": {
           "source": [
             "rt",
-            109
+            137
           ],
           "destination": [
             "tx3",
@@ -25025,7 +26201,7 @@
         "patchline": {
           "source": [
             "rt",
-            110
+            138
           ],
           "destination": [
             "tx4",
@@ -25037,7 +26213,7 @@
         "patchline": {
           "source": [
             "rt",
-            111
+            139
           ],
           "destination": [
             "tx5",
@@ -25049,7 +26225,7 @@
         "patchline": {
           "source": [
             "rt",
-            112
+            140
           ],
           "destination": [
             "tx6",
@@ -25061,7 +26237,7 @@
         "patchline": {
           "source": [
             "rt",
-            113
+            141
           ],
           "destination": [
             "tx7",
@@ -25073,7 +26249,7 @@
         "patchline": {
           "source": [
             "rt",
-            114
+            142
           ],
           "destination": [
             "tx8",
@@ -25085,10 +26261,178 @@
         "patchline": {
           "source": [
             "rt",
-            115
+            143
           ],
           "destination": [
             "tx9",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            144
+          ],
+          "destination": [
+            "tx10",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            145
+          ],
+          "destination": [
+            "tx11",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            146
+          ],
+          "destination": [
+            "tx12",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            147
+          ],
+          "destination": [
+            "tx13",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            148
+          ],
+          "destination": [
+            "tx14",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            149
+          ],
+          "destination": [
+            "tx15",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            150
+          ],
+          "destination": [
+            "tx16",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            151
+          ],
+          "destination": [
+            "tx17",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            152
+          ],
+          "destination": [
+            "tx18",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            153
+          ],
+          "destination": [
+            "tx19",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            154
+          ],
+          "destination": [
+            "tx20",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            155
+          ],
+          "destination": [
+            "tx21",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            156
+          ],
+          "destination": [
+            "tx22",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            157
+          ],
+          "destination": [
+            "tx23",
             0
           ]
         }
@@ -25241,7 +26585,7 @@
         "patchline": {
           "source": [
             "rt",
-            105
+            133
           ],
           "destination": [
             "op-s3",

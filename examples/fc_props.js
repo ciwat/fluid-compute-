@@ -3,7 +3,7 @@
 // and the same part is turned into triangles, so what you see is what the fluid hits.
 // Units are those of an object of size 1; parts sit around the origin, +y up.
 var SPHERE = 0, BOX = 1, CAPSULE = 2, CONE = 3, SHELL = 4, TORUS = 5, BOWL = 6, ELLIPSOID = 7;
-var FLOOR = -1.6, MAXPRIMS = 96, MINWALL = 0.06;
+var FLOOR = -1.6, MAXPRIMS = 256, MINWALL = 0.06;
 
 // part(type, [x,y,z], [a,b,c], {rot:[x,y,z] degrees, th:wall, col:[r,g,b], spin:1, pull:n, swirl:n})
 function part(type, pos, dims, more) {
@@ -249,6 +249,14 @@ function build(t, loaded) {
     if (def.mesh) tris = tris.slice(tris.length - def.mesh.length * 12);   // the collision boxes are not drawn
     return { parts: parts, tris: tris, turning: turning, pivot: pivot, axis: axis,
              rate: spinning ? def.spin[1] * t.spin : 0, low: low, emit: def.emit || null, q: q, size: size };
+}
+// the turn that takes direction a to direction b (both unit length)
+function qfrom(a, b) {
+    var w = 1 + a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if (w < 1e-6) return [1, 0, 0, 0];
+    var x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
+    var l = Math.sqrt(x * x + y * y + z * z + w * w);
+    return [x / l, y / l, z / l, w / l];
 }
 // height of the object's origin when it rests `lift` above the floor
 function restingY(b, t) { return FLOOR - b.low + t.lift; }

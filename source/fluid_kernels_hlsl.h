@@ -109,7 +109,7 @@ float PropDistance(uint o, float x, float y, float z) {
     float px = rx + qw * tx + (qy * tz - qz * ty);
     float py = ry + qw * ty + (qz * tx - qx * tz);
     float pz = rz + qw * tz + (qx * ty - qy * tx);
-    uint kind = (uint)gProps[o + 3u];
+    uint kind = (uint)gProps[o + 3u] & 7u;   // 8 and up: fluid only
     float a = gProps[o + 8u]; float b = gProps[o + 9u]; float c = gProps[o + 10u]; float thick = gProps[o + 11u];
     float radial = sqrt(px * px + pz * pz);
     float result = 0.0f;
@@ -749,7 +749,7 @@ KERNEL(CSBodyIntegrate) {
             float z3 = pz + r20 * lx3 + r21 * ly3 + r22 * lz3;
             for (uint s = 0u; s < gPropCount; ++s) {
                 uint o = 24u * s;
-                if (PropNear(o, x3, y3, z3, margin)) {
+                if (gProps[o + 3u] < 8.0f && PropNear(o, x3, y3, z3, margin)) {
                     float d = margin - PropDistance(o, x3, y3, z3);
                     if (d > depth) {
                         float4 n = PropNormal(o, x3, y3, z3);

@@ -145,7 +145,7 @@ static void test_config() {
     ps.set_bounds(5.0f, -5.0f);
     CHECK(ps.config().bounds_min < ps.config().bounds_max, "inverted bounds accepted");
     ps.set_param("substeps", 100.0f);
-    CHECK(ps.config().max_substeps <= 32, "substeps not capped");
+    CHECK(ps.config().max_substeps <= 64, "substeps not capped");
 }
 
 // 7. Backend switching keeps particles and reports unavailable backends.
@@ -1110,6 +1110,20 @@ static void test_multifluid() {
     CHECK(one.size() == 1 && one[0].count() == 600, "back to one fluid");
 }
 
+static void test_fluid_only_props() {
+    FluidSPHConfig c;
+    c.prop_count = 1;
+    c.props[0].type = 1.0f + kPropFluidOnly;   // a box bodies ignore
+    c.props[0].a = c.props[0].b = c.props[0].c = 0.3f;
+    c = fluid_sanitize_config(c, c);
+    float n[3];
+    CHECK(fluid_prop_depth(c, 0, 0, 0, 0.05f, n) == 0.0f, "bodies must pass through a fluid-only part");
+    FluidParticle p{};
+    p.px = 0.1f;
+    fluid_prop_push(c, p, 0.05f);
+    CHECK(std::fabs(p.px) > 0.3f || std::fabs(p.py) > 0.3f || std::fabs(p.pz) > 0.3f, "fluid must still be pushed out (%f)", p.px);
+}
+
 static void test_object_bodies() {
     ParticleSystem p(3375);
     p.set_param("spacing", 0.12f);
@@ -1221,6 +1235,7 @@ int main() {
     test_vapour_phase();
     test_vapour_has_no_surface();
     test_object_bodies();
+    test_fluid_only_props();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

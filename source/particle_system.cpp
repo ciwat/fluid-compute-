@@ -298,7 +298,7 @@ bool ParticleSystem::add_body_parts(const std::vector<FluidProp>& parts, float x
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     for (const FluidProp& p : parts) {
         const float c[3] = {p.cx, p.cy, p.cz}, r = fluid_prop_bound(p);
-        if (!std::isfinite(r + p.cx + p.cy + p.cz) || r > 4.0f) return false;
+        if (!std::isfinite(r + p.cx + p.cy + p.cz) || r > 12.0f) return false;
         for (int a = 0; a < 3; ++a) { lo[a] = std::min(lo[a], c[a] - r); hi[a] = std::max(hi[a], c[a] + r); }
     }
     // Lattice cells whose centre is inside a part, or close enough that thin walls still get samples.
@@ -314,7 +314,7 @@ bool ParticleSystem::add_body_parts(const std::vector<FluidProp>& parts, float x
                                    (static_cast<float>(k) + 0.5f) * spacing};
                 for (const FluidProp& p : parts)
                     if (fluid_prop_distance(p, at.x, at.y, at.z) <= 0.25f * spacing) { samples.push_back(at); break; }
-                if (samples.size() > 4000) return false;  // far more than the box holds comfortably
+                if (samples.size() > 12000) return false;  // far more than the box holds comfortably
             }
     if (samples.empty())
         for (const FluidProp& p : parts) samples.push_back({p.cx, p.cy, p.cz});
@@ -394,7 +394,7 @@ void ParticleSystem::set_ghost(int index, const FluidVec3& at, float radius) {
     auto config = solver_->config();
     FluidGhost& g = config.ghosts[index];
     FluidGhost& target = ghost_target_[index];
-    target = FluidGhost{at.x, at.y, at.z, std::clamp(radius, 0.0f, 3.0f)};
+    target = FluidGhost{at.x, at.y, at.z, std::clamp(radius, 0.0f, 6.0f)};
     if (radius <= 0.0f) g = FluidGhost{};
     else if (g.radius <= 0.0f) g = FluidGhost{at.x, at.y, at.z, 1.0e-3f};
     solver_->set_config(config);

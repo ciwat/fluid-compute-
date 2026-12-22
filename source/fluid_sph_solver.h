@@ -65,6 +65,10 @@ struct FluidGhost { float x = 0, y = 0, z = 0, radius = 0, vx = 0, vy = 0, vz = 
 // 24 floats, read by the HLSL as gProps (keep the order).
 enum FluidPropType { kPropSphere, kPropBox, kPropCapsule, kPropCone, kPropShell, kPropTorus, kPropBowl, kPropEllipsoid,
                      kPropTypeCount };
+// Added to a prop's type: it moves the fluid but rigid bodies pass through it (the moving parts of a
+// floating object, which would otherwise collide with their own hull).
+constexpr int kPropFluidOnly = 8;
+constexpr int fluid_prop_kind(float type) { return static_cast<int>(type) % kPropFluidOnly; }
 struct FluidProp {
     float cx = 0, cy = 0, cz = 0, type = 0;          // centre, FluidPropType
     float qx = 0, qy = 0, qz = 0, qw = 1;            // local -> world
@@ -74,7 +78,7 @@ struct FluidProp {
     float vx = 0, vy = 0, vz = 0, bound = 0;         // velocity of the surface, bounding radius (set by the solver)
 };
 static_assert(sizeof(FluidProp) == 96, "HLSL reads props as 24 floats");
-constexpr int kFluidMaxProps = 96;
+constexpr int kFluidMaxProps = 256;
 
 struct FluidSPHConfig {
     float support_radius = 0.25f;     // kernel support h

@@ -41,6 +41,7 @@ def label(i, text, x, y, w):
 B.update({b["box"]["id"]: b["box"] for b in m.boxes})
 
 # --- the script and its router ------------------------------------------------------------------------
+SLOTS = 24   # placed objects; fc_builder.js calls this POOL
 DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "m", "g", "d") for k in range(3)]
          + ["isoT", "isoA", "isoL", "isoR", "isoGn", "isoB", "blendm", "isoD", "isoW"]
          + [f"{p}{k}" for p in ("mC", "mL", "mM") for k in range(3)]
@@ -48,8 +49,8 @@ DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "
          + ["mWhat", "mVal", "mEv", "eAt", "eLoop", "eOn", "eRec", "eClk"]
          + ["cdist", "chgt", "cang", "cspin", "caim", "clens", "cshake", "cglide"]
          + ["mObj", "mPlaced", "dx", "dz", "dlift", "dsize", "dyaw", "dpitch", "droll", "dspin", "dfall"]
-         + [f"o{c}{k}" for c in "ms" for k in range(10)]
-         + ["mInto", "fxdur", "fxamt", "g3", "dphys", "dweight", "dflip", "opv"] + [f"tx{k}" for k in range(10)])
+         + [f"o{c}{k}" for c in "ms" for k in range(SLOTS)]
+         + ["mInto", "fxdur", "fxamt", "g3", "dphys", "dweight", "dflip", "opv"] + [f"tx{k}" for k in range(SLOTS)])
 obj("js", "js fc_builder.js", 20, 760, 130, 1, 1)
 obj("rt", "route " + " ".join(DESTS), 20, 800, 1800, 1, len(DESTS) + 1)
 wire("js", 0, "rt", 0)
@@ -206,7 +207,7 @@ event_button("roll timeline", "roll", 958, 506, 90)
 
 # --- panel: object dropper ----------------------------------------------------------------------------
 for c, spread in (("m", 0), ("s", 1)):
-    for k in range(10):   # one mesh for the still parts of each object, one for its turning parts
+    for k in range(SLOTS):   # one mesh for the still parts of each object, one for its turning parts
         i = f"o{c}{k}"
         box(i, "newobj", "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 "
             "@blend_enable 1 @depth_enable 1 @layer 12 @enable 0", [20 + 620 * spread, 2600 + 26 * k, 600, 22], 9, 2, ["", ""])
@@ -269,7 +270,7 @@ switch("dphys", "physical", 10, 646)
 label("h-dweight", "weight (under 1 floats)", 108, 648, 140)
 num("dweight", 0, 0); new("dweight", 250, 646, 52); wire("rt", DESTS.index("dweight"), "dweight", 0); feed("dweight", "dweight")
 switch("dflip", "flip texture", 320, 646); B["h-dflip"]["presentation_rect"][2] = 90.0
-for k in range(10):
+for k in range(SLOTS):
     obj(f"tx{k}", f"jit.gl.texture multi_world @name fc_tx{k} @rectangle 0", 700, 3000 + 26 * k, 300, 1, 2)
     wire("rt", DESTS.index(f"tx{k}"), f"tx{k}", 0)
     B.update({b["box"]["id"]: b["box"] for b in m.boxes})

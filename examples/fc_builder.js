@@ -94,9 +94,10 @@ var next = 0;             // first timeline event not yet fired
 var recording = 0, frame = 0, evsel = -1;
 var draft = { at: 5, what: 0, value: 0 };
 // the dropper: what the next drop will be, and the objects now in the tank
-var POOL = 10;
+var POOL = 24;
 var dropper = { object: 0, x: 0, z: 0, lift: 0, size: 1, yaw: 0, pitch: 0, roll: 0, spin: 1, fall: 1, physical: 0, weight: 0.6 };
 var tank = [];               // per placed object: { t, b, angle, speed, height, rest, landed }
+var FLUIDONLY = 8, canStir = false, oldWarned = false;   // the external says which it is with each pose
 var unheard = 0, noBodies = false;    // frames since the external answered "poses"
 var vapourAlpha = 0.3, condensed = false;
 var tags = 0, white = null, flipTex = 0, shown = [];    // shown: the texture each mesh slot holds
@@ -263,11 +264,13 @@ function sendPhases() {
 function apply() {
     if (!ready) return;
     models = ["", "", ""];
-    out("fc", "backend", "gpu"); out("fc", "dt", DT); out("fc", "param", "substeps", 6);
+    out("fc", "backend", "gpu"); out("fc", "dt", DT); out("fc", "param", "substeps", 24);  // a cap: only extreme settings need them
     out("fc", "bounds", -1.6, 1.6); out("fc", "shapes", 6);
     out("dir", "room", 1.6);
     shown = [];
     noBodies = false;
+    canStir = false;
+    oldWarned = false;
     showTimeline();
     restart();
 }
@@ -473,10 +476,24 @@ function admit(t, fall) {
     return true;
 }
 // ---- physical objects: rigid bodies in the external, drawn here --------------------------------
+function moving(o) { return canStir && o.b.parts.some(function (p) { return p.spin; }); }
+// the parts that do not turn make the floating body; the rest stir
+function hull(o) {
+    var still = o.b.parts.filter(function (p) { return !p.spin; }), i;
+    if (still.length) return still;
+    // nothing but moving parts: a small core along the axle to float on
+    var a = o.b.axis, reach = 0, q = qfrom([0, 1, 0], a);
+    for (i = 0; i < o.b.parts.length; i++) {
+        var p = o.b.parts[i].pos, v = o.b.pivot;
+        reach = Math.max(reach, Math.abs((p[0] - v[0]) * a[0] + (p[1] - v[1]) * a[1] + (p[2] - v[2]) * a[2]));
+    }
+    return [{ t: CAPSULE, pos: o.b.pivot, q: q, d: [0.14 * o.b.size, reach, 0], th: 0, spin: 0, pull: 0, swirl: 0 }];
+}
 function makeBody(o) {
-    var i, list = prims(o.b, [0, 0, 0], 0, [0, 0, 0], o.scale, o.base);
+    var core = { parts: hull(o), pivot: o.b.pivot, axis: o.b.axis, rate: 0 };
+    var i, list = prims(core, [0, 0, 0], 0, [0, 0, 0], o.scale, o.base);
     for (i = 0; i < list.length; i++) toFc("bodypart", list[i].slice(0, 12));
-    toFc("bodymake", [o.tag, Math.max(0.1, Math.min(8, o.t.weight || 0.6)), o.pose.p[0], o.pose.p[1], o.pose.p[2]]);
+    toFc("bodymake", [o.tag, Math.max(0.1, Math.min(20, o.t.weight || 0.6)), o.pose.p[0], o.pose.p[1], o.pose.p[2]]);
 }
 function toFc(name, numbers) { muted++; outlet(0, ["fc", name].concat(numbers)); muted--; }
 function isBody(o) { return o.tag !== undefined && !o.frozen; }
@@ -490,10 +507,19 @@ function remakeBodies() {
     }
 }
 // the external's answer to "poses"
-function pose(tag, x, y, z, qx, qy, qz, qw) {
+function pose(tag, x, y, z, qx, qy, qz, qw, version) {
     var i;
     unheard = 0;
-    for (i = 0; i < tank.length; i++) if (tank[i].tag === tag && !tank[i].frozen) tank[i].pose = { p: [x, y, z], q: [qx, qy, qz, qw] };
+    if (version >= 2) canStir = true;
+    else if (!oldWarned) {
+        oldWarned = true;
+        post("fc_builder: this fluid.compute cannot stir with floating objects; replace it with the newest build\n");
+    }
+    for (i = 0; i < tank.length; i++) if (tank[i].tag === tag && !tank[i].frozen) {
+        var was = tank[i].pose.p;
+        tank[i].vel = [x, y, z].map(function (v, k) { return Math.max(-4, Math.min(4, (v - was[k]) / DT)); });
+        tank[i].pose = { p: [x, y, z], q: [qx, qy, qz, qw] };
+    }
 }
 // how an object that is not upright is turned
 function attitude(o) { return o.frozen || (isBody(o) ? qmul(o.pose.q, o.base) : null); }
@@ -506,9 +532,14 @@ function sendPrims() {
     var i, j, n = 0;
     out("fc", "prim", "off");
     for (i = 0; i < tank.length; i++) {
-        var o = tank[i];
-        if (isBody(o)) continue;
-        var list = prims(o.b, originOf(o), o.angle, [0, o.landed ? 0 : -o.speed, 0], o.scale, o.frozen);
+        var o = tank[i], list, k;
+        if (isBody(o)) {                       // only its moving parts, carried along by the body
+            if (!moving(o)) continue;
+            list = prims(o.b, o.pose.p, o.angle, o.vel || [0, 0, 0], o.scale, attitude(o));
+            for (k = 0; k < list.length; k++) if (o.b.parts[k].spin) { list[k][0] += FLUIDONLY; outlet_prim(n++, list[k]); }
+            continue;
+        }
+        list = prims(o.b, originOf(o), o.angle, [0, o.landed ? 0 : -o.speed, 0], o.scale, o.frozen);
         for (j = 0; j < list.length; j++) outlet_prim(n++, list[j]);
     }
 }
@@ -544,7 +575,7 @@ function moveMesh(k) {
         var arm = q ? qrot(q, o.b.pivot) : o.b.pivot;
         out("os" + k, "position", at[0] + s * arm[0], at[1] + s * arm[1], at[2] + s * arm[2]);
         out("os" + k, "scale", s, s, s);
-        if (q) turnTo("os" + k, q);                    // a tipped or floating object stops spinning
+        if (q) turnTo("os" + k, isBody(o) && !moving(o) ? q : qmul(q, qaxis(o.b.axis, o.angle)));
         else out("os" + k, "rotate", o.angle * 180 / Math.PI % 360, o.b.axis[0], o.b.axis[1], o.b.axis[2]);
     }
 }
@@ -649,7 +680,7 @@ function dissolve(o, into, secs, amount) {
     }
     o.sink = into === VAPOUR || o.frozen ? 0 : 1;
     o.landed = true;
-    melting.push({ o: o, into: into, age: 0, secs: Math.max(0.5, secs), amount: Math.max(20, Math.min(2000, amount)) });
+    melting.push({ o: o, into: into, age: 0, secs: Math.max(0.1, secs), amount: Math.max(1, Math.min(8000, amount)) });
 }
 // pour from a random spot inside one of the melting objects, shrinking them as they go
 function stepMelting() {
@@ -664,7 +695,7 @@ function stepMelting() {
     var o = m.o, part = o.b.parts[pickint(o.b.parts.length)], at = originOf(o);
     var up = m.into === VAPOUR, speed = up ? 1.0 : 0.8;
     var rate = m.amount * melting.length * DT / m.secs;      // particles this frame
-    var spacing = 0.12, radius = Math.max(0.04, Math.min(0.5, Math.sqrt(rate * spacing * spacing * spacing / (Math.PI * speed * DT))));
+    var spacing = 0.12, radius = Math.max(0.04, Math.min(1.5, Math.sqrt(rate * spacing * spacing * spacing / (Math.PI * speed * DT))));
     out("fc", "param", "pour_phase", m.into);
     var from = o.frozen ? qrot(o.frozen, part.pos) : part.pos;
     pour(at[0] + o.scale * from[0], at[1] + o.scale * from[1], at[2] + o.scale * from[2], 0, up ? speed : -speed, 0, radius);
@@ -785,7 +816,7 @@ function stepObjects() {
         if (unheard > 30) staticOnly();
     }
     stepMelting();                     // runs after the pour macros, so it wins the stream while it lasts
-    if (falling) sendPrims();          // prims carry the present spin angle, so resending keeps them in step
+    if (falling || tank.some(function (o) { return isBody(o) && moving(o); })) sendPrims();   // prims carry the present spin angle, so resending keeps them in step
     for (i = 0; i < tank.length; i++) {
         tank[i].angle += tank[i].b.rate * DT;
         if (!tank[i].landed || tank[i].b.turning.length || falling || isBody(tank[i])) moveMesh(i);
@@ -1009,11 +1040,11 @@ function dice(key) {
 // a number box or toggle in the patch changed: keep the scene in step so it saves what you see
 function ctl(key, value) {
     if (muted || !live) return;          // our own values echoing back from the patch
-    if (DROPKEYS[key]) { dropper[DROPKEYS[key]] = key === "dsize" ? Math.max(0.4, Math.min(2.2, value)) : value; return; }
+    if (DROPKEYS[key]) { dropper[DROPKEYS[key]] = key === "dsize" ? Math.max(0.1, Math.min(5, value)) : value; return; }
     if (key === "opv") { vapourAlpha = Math.max(0.02, Math.min(1, value)); vapourColour(); return; }
     if (key === "dflip") { flipTex = value ? 1 : 0; drawTank(); return; }
-    if (key === "fxdur") { effect.dur = Math.max(0.5, value); return; }
-    if (key === "fxamt") { effect.amount = Math.max(20, value); return; }
+    if (key === "fxdur") { effect.dur = Math.max(0.1, value); return; }
+    if (key === "fxamt") { effect.amount = Math.max(1, value); return; }
     if (key === "opacity") { opacity = Math.max(0.05, Math.min(1, value)); drawTank(); return; }
     if (CAMKEYS[key]) { camEdit(CAMKEYS[key], value); return; }
     if (key === "cglide") { scene.glide = Math.max(0, value); return; }
