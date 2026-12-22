@@ -260,3 +260,16 @@ layers; `fluid back` returns to 40 floating models. `material_mode 1` shows the 
 
 `targetname duck_morph` switches to a blendable copy (`examples/fc_morph.js`): `shape` 0 is a sphere and 1 the
 model; `texture` 0 is flat yellow and 1 the image loaded with `load texture image`.
+
+## Multiple fluids (`examples/fluid_multi.maxpat`)
+
+Up to four fluids in one box (the patch uses three), each with its own particle model.
+
+- `phases N` - number of fluids, dealt equal shares of the particles
+- `phase I DENSITY VISCOSITY [FLOW]` - per fluid: density ratio 0.25-4 (higher sinks), viscosity, power-law flow index
+- `fill layers | columns | mixed` - how the particles are dealt
+- `param separation S` - 0-2, extra pressure between unlike fluids
+- `param pour_phase I` - which fluid `pour` emits (-1 keeps each particle's own)
+
+With more than one fluid, the instance outlets are grouped by fluid (`route 0 1 2`). This is an approximation:
+all particles weigh the same in the density sum, and the density ratio scales the forces each one feels.
