@@ -8,6 +8,7 @@
 //   out: destination followed by a message; the patch splits it with [route ...]
 autowatch = 1;
 outlets = 1;
+include("fc_props.js");
 
 var DT = 0.02, COUNT = 8000;
 var data = { compounds: [], families: {}, first: [] };
@@ -41,10 +42,11 @@ var CAMERAS = [["still", view(0, 6, 1.8)], ["slow orbit", view(8, 6, 2)], ["fast
                ["pull back", move(9, view(6, 3, 0.8, { aim: -1 }), view(6, 9, 3))],
                ["crane up", move(10, view(8, 5.5, -0.2), view(8, 3, 6))],
                ["vertigo", move(8, view(0, 4.2, 0.8, { lens: 65 }), view(0, 9.5, 1.8, { lens: 29 }))]];
+var DROPKEYS = { dx: "x", dz: "z", dlift: "lift", dsize: "size", dyaw: "yaw", dpitch: "pitch", droll: "roll", dspin: "spin", dfall: "fall" };
 var CAMKEYS = { cdist: "dist", chgt: "height", cang: "angle", cspin: "spin", caim: "aim", clens: "lens", cshake: "shake" };
 
 // timed events: what can happen, and the choices for each
-var WHAT = ["pour", "agitator", "force", "gravity", "bodies", "camera", "isosurface", "re-deal",
+var WHAT = ["pour", "agitator", "force", "gravity", "bodies", "camera", "isosurface", "re-deal", "drop object", "remove",
             "compound A", "compound B", "compound C", "look A", "look B", "look C"];
 function choices(what) {
     if (what === "pour") return POURS;
@@ -55,6 +57,8 @@ function choices(what) {
     if (what === "camera") return ["this view"].concat(names(CAMERAS));
     if (what === "isosurface") return names(ISOS);
     if (what === "re-deal") return FILLS;
+    if (what === "drop object") return OBJECTS;
+    if (what === "remove") return ["last object", "all objects"];
     if (what.substr(0, 8) === "compound") return names0(data.compounds);
     return names(LOOKS);
 }
@@ -77,7 +81,7 @@ function defaults() {
                       fluid(0.75, 40, 1, LOOKS[6][1], "cube", "custom")],
              agitator: 0, force: 0, gravity: 0, pour: 0, bodies: 0, camera: 1, iso: 0,
              isoCtl: [0.45, 0.5, 0.6, 0.75, 0.95, 0, 1, 0],
-             cam: view(8, 6, 2), glide: 2, timeline: [], loop: 0, timed: 1 };
+             cam: view(8, 6, 2), glide: 2, timeline: [], loop: 0, timed: 1, props: [] };
 }
 function fluid(d, v, f, look, model, name) {
     return { name: name, density: d, viscosity: v, flow: f, look: look.slice(), model: model, liquid: 0, file: "" };
@@ -88,6 +92,12 @@ var muted = 0;            // above zero while we are writing to the patch, so it
 var next = 0;             // first timeline event not yet fired
 var recording = 0, frame = 0, evsel = -1;
 var draft = { at: 5, what: 0, value: 0 };
+// the dropper: what the next drop will be, and the objects now in the tank
+var POOL = 10;
+var dropper = { object: 0, x: 0, z: 0, lift: 0, size: 1, yaw: 0, pitch: 0, roll: 0, spin: 1, fall: 1 };
+var tank = [];               // per placed object: { t, b, angle, speed, height, rest, landed }
+var loadedObj = null, objPath = "", objCache = {};
+var meshes = [], picked = -1, dripping = false, opacity = 1;
 var models = ["", "", ""];   // last model sent to each fluid, so a loop does not reread files
 
 // scenes that ship with the builder: name, fluids (compound family or look), then the macro choices by name
@@ -101,7 +111,11 @@ var BUILTIN = {
     "Monsoon":        ["layers", 3, ["water", "water", "oil"], "none", "none", "rocking", "rain", "none", "wide path"],
     "Zero-g bakery":  ["stripes", 3, ["syrup", "foam", "paint"], "none", "planet", "weightless", "none", "none", "slow orbit"],
     "Fountain court": ["slabs", 2, ["water", "gel"], "carousel", "none", "normal", "fountain", "ball", "slow orbit"],
-    "Aftershock":     ["diagonal", 3, ["slurry", "paint", "water"], "none", "none", "earthquake", "none", "handful", "still"]
+    "Aftershock":     ["diagonal", 3, ["slurry", "paint", "water"], "none", "none", "earthquake", "none", "handful", "still"],
+    "Lawn day":       ["layers", 2, ["paint", "water"], "none", "none", "normal", "none", "none", "slow orbit"],
+    "Crying shame":   ["layers", 2, ["water", "syrup"], "none", "none", "normal", "none", "none", "slow orbit"],
+    "Crystal well":   ["mixed", 3, ["metal", "glow", "water"], "none", "none", "low gravity", "none", "none", "fast orbit"],
+    "Gardening":      ["layers", 2, ["slurry", "water"], "none", "none", "normal", "stream", "none", "slow orbit"]
 };
 
 function here() { return this.patcher.filepath.replace(/[^\/]*$/, ""); }
@@ -150,6 +164,8 @@ function init() {
     menu("mGr", GRAVITY); menu("mPo", POURS); menu("mBo", BODIES); menu("mCam", names(CAMERAS));
     menu("mIso", names(ISOS)); menu("mN", ["one fluid", "two fluids", "three fluids"]);
     menu("mScene", sceneNames());
+    menu("mObj", OBJECTS);
+    showDropper();
     menu("mWhat", WHAT); menu("mVal", choices(WHAT[draft.what])); out("eAt", "set", draft.at);
     ready = true;
     apply();
@@ -205,7 +221,7 @@ function showTimeline() {
 }
 function fresh() {      // live state as the scene describes it
     return { agitator: scene.agitator, force: scene.force, gravity: scene.gravity, pour: scene.pour,
-             iso: scene.iso, isoCtl: scene.isoCtl.slice(), cam: copy(scene.cam) };
+             iso: scene.iso, isoCtl: scene.isoCtl.slice(), cam: copy(scene.cam), props: copy(scene.props) };
 }
 // put everything back to the scene, without restarting the fluid
 function sendLive() {
@@ -219,6 +235,7 @@ function sendLive() {
     sendIso();
     showMenus();
     showCamera();
+    placeAll();
 }
 function sendPhases() {
     var i;
@@ -315,6 +332,7 @@ function bang() {
         while (next < scene.timeline.length && scene.timeline[next].at <= time) fire(scene.timeline[next++]);
     }
     stepMacros(time);
+    stepObjects();
     if (++frame % 10 === 0) out("eClk", "set", Math.round(time * 10) / 10);
 }
 function sendBodies(n) {
@@ -349,6 +367,187 @@ function sendIso() {
     out("isoT", ISOS[live.iso][1] ? 1 : 0);
 }
 
+// ---- objects ----------------------------------------------------------------------------------
+function loadObj(path) {
+    if (objCache[path] !== undefined) return objCache[path];
+    var text = readtext(path), def = text ? parseObj(text) : null;
+    if (!def) post("fc_builder: cannot use " + path + " (needs an OBJ file with faces, up to 30000 triangles)\n");
+    return (objCache[path] = def);
+}
+function primCount(extra) {
+    var n = extra || 0, i;
+    for (i = 0; i < tank.length; i++) n += tank[i].b.parts.length;
+    return n;
+}
+// add one object to the tank; false if there is no room for it
+function admit(t, fall) {
+    var b = build(t, t.obj ? loadObj(t.obj) : null);
+    if (!b) return false;
+    if (tank.length >= POOL || primCount(b.parts.length) > MAXPRIMS) {
+        post("fc_builder: no room for another " + t.shape + " (limit " + POOL + " objects, " + MAXPRIMS + " parts)\n");
+        return false;
+    }
+    var rest = restingY(b, t), high = Math.max(rest, 1.5);
+    tank.push({ t: t, b: b, angle: 0, speed: 0, height: fall ? high : rest, rest: rest, landed: !fall || high === rest });
+    return true;
+}
+function sendPrims() {
+    var i, j, n = 0;
+    out("fc", "prim", "off");
+    for (i = 0; i < tank.length; i++) {
+        var o = tank[i], list = prims(o.b, [o.t.x, o.height, o.t.z], o.angle, [0, o.landed ? 0 : -o.speed, 0]);
+        for (j = 0; j < list.length; j++) outlet_prim(n++, list[j]);
+    }
+}
+function outlet_prim(i, numbers) { muted++; outlet(0, ["fc", "prim", i].concat(numbers)); muted--; }
+function meshFor(dest, data, at, turn) {
+    var n = data.length / 12, i;
+    if (!n) { out(dest, "enable", 0); return; }
+    var k = Number(dest.substr(2)) + (dest.charAt(1) === "s" ? POOL : 0);
+    var m = meshes[k] || (meshes[k] = new JitterMatrix(12, "float32", n));
+    m.dim = n;
+    for (i = 0; i < n; i++) {
+        var v = data.slice(12 * i, 12 * i + 12);
+        v[11] = opacity;
+        m.setcell1d.apply(m, [i].concat(v));
+    }
+    out(dest, "position", at[0], at[1], at[2]);
+    out(dest, "rotate", turn, 0, 1, 0);
+    out(dest, "jit_matrix", m.name);
+    out(dest, "enable", 1);
+}
+function moveMesh(k) {
+    var o = tank[k];
+    out("om" + k, "position", o.t.x, o.height, o.t.z);
+    if (o.b.turning.length) {
+        out("os" + k, "position", o.t.x + o.b.pivot[0], o.height + o.b.pivot[1], o.t.z + o.b.pivot[2]);
+        out("os" + k, "rotate", o.angle * 180 / Math.PI % 360, o.b.axis[0], o.b.axis[1], o.b.axis[2]);
+    }
+}
+function drawTank() {
+    var i;
+    for (i = 0; i < POOL; i++) {
+        var o = tank[i];
+        if (!o) { out("om" + i, "enable", 0); out("os" + i, "enable", 0); continue; }
+        meshFor("om" + i, o.b.tris, [o.t.x, o.height, o.t.z], 0);
+        meshFor("os" + i, o.b.turning, [o.t.x, o.height, o.t.z], 0);
+        moveMesh(i);
+    }
+}
+function showObjects() {
+    var i;
+    out("mPlaced", "clear");
+    for (i = 0; i < tank.length; i++)
+        out("mPlaced", "append", (i + 1) + ". " + tank[i].t.shape + " at " + tank[i].t.x.toFixed(1) + " " + tank[i].t.z.toFixed(1));
+    picked = tank.length - 1;
+    if (picked >= 0) out("mPlaced", "set", picked);
+}
+function refreshTank() { sendPrims(); drawTank(); showObjects(); if (dripping) { dripping = false; sendPour(); } }
+// rebuild the tank from the live list (restart, recall): everything already landed
+function placeAll() {
+    var i;
+    tank = [];
+    for (i = 0; i < live.props.length; i++) admit(live.props[i], false);
+    refreshTank();
+}
+function dropObject(t, fall) {
+    if (!admit(copy(t), fall)) return false;
+    live.props.push(copy(t));
+    refreshTank();
+    return true;
+}
+// what the dropper controls describe
+function described(shape) {
+    var t = copy(dropper);
+    delete t.object; delete t.fall;
+    t.shape = shape || OBJECTS[dropper.object];
+    if (t.shape === "loaded OBJ") t.obj = objPath;
+    return t;
+}
+function showDropper() {
+    var k;
+    for (k in DROPKEYS) out(k, "set", dropper[DROPKEYS[k]]);
+    out("mObj", "set", dropper.object);
+}
+function prop(cmd) {
+    if (!ready) return;
+    var t = described();
+    if (cmd === "drop") {
+        if (t.shape === "loaded OBJ" && !objPath) { post("fc_builder: load an OBJ first\n"); return; }
+        if (recording) { fire(addEvent(time, "drop object", t.shape)); return; }
+        if (dropObject(t, dropper.fall)) scene.props.push(copy(t));
+    }
+    else if (cmd === "move" && picked >= 0 && picked < tank.length) {
+        t.shape = tank[picked].t.shape;
+        if (tank[picked].t.obj) t.obj = tank[picked].t.obj;
+        live.props[picked] = t;
+        if (picked < scene.props.length) scene.props[picked] = copy(t);
+        var keep = picked;
+        placeAll();
+        picked = keep; out("mPlaced", "set", keep);
+    }
+    else if (cmd === "remove" && picked >= 0 && picked < tank.length) {
+        live.props.splice(picked, 1);
+        if (picked < scene.props.length) scene.props.splice(picked, 1);
+        placeAll();
+    }
+    else if (cmd === "clear") { live.props = []; scene.props = []; placeAll(); }
+    else if (cmd === "roll") {
+        rollObject();
+        showDropper();
+    }
+}
+function rollObject() {
+    dropper.object = pickint(OBJECTS.length - 1);          // never the OBJ slot
+    var d = LIBRARY[OBJECTS[dropper.object]];
+    dropper.x = Math.round(rnd(-0.8, 0.8) * 10) / 10; dropper.z = Math.round(rnd(-0.8, 0.8) * 10) / 10;
+    dropper.lift = d.lift || 0;
+    dropper.size = Math.round(rnd(0.8, 1.3) * 10) / 10;
+    dropper.yaw = 15 * pickint(24); dropper.pitch = 0; dropper.roll = 0; dropper.spin = 1;
+}
+function objfile() {
+    var path = arrayfromargs(arguments).join(" ");
+    delete objCache[path];
+    if (!loadObj(path)) return;
+    objPath = path;
+    dropper.object = OBJECTS.length - 1;
+    showDropper();
+}
+function propdrag(u, v) {
+    dropper.x = Math.round((u / 127 * 3 - 1.5) * 20) / 20;
+    dropper.z = Math.round((v / 127 * 3 - 1.5) * 20) / 20;
+    out("dx", "set", dropper.x); out("dz", "set", dropper.z);
+}
+function stepObjects() {
+    var i, falling = false, drips = [];
+    for (i = 0; i < tank.length; i++) {
+        var o = tank[i];
+        if (!o.landed) {
+            falling = true;
+            o.speed += 9.81 * DT;
+            o.height -= o.speed * DT;
+            if (o.height <= o.rest) { o.height = o.rest; o.landed = true; }
+        }
+        if (o.b.emit && o.landed) drips.push(o);
+    }
+    if (falling) sendPrims();          // prims carry the present spin angle, so resending keeps them in step
+    for (i = 0; i < tank.length; i++) {
+        tank[i].angle += tank[i].b.rate * DT;
+        if (!tank[i].landed || tank[i].b.turning.length || falling) moveMesh(i);
+    }
+    // tear ducts drip and noses sneeze, unless a pour is already running
+    if (drips.length && POURS[live.pour] === "none") {
+        var e = drips[0].b.emit, which = Math.floor(time / e.every) % drips.length;
+        o = drips[which]; e = o.b.emit;
+        dripping = true;
+        if (time % e.every < e.lasts) {
+            var at = qrot(o.b.q, [e.at[0] * o.b.size, e.at[1] * o.b.size, e.at[2] * o.b.size]), dir = qrot(o.b.q, e.dir);
+            out("fc", "param", "pour_phase", scene.n - 1);
+            pour(o.t.x + at[0], o.height + at[1], o.t.z + at[2], dir[0] * e.speed, dir[1] * e.speed, dir[2] * e.speed, 0.09);
+        } else out("fc", "pour", "off");
+    }
+}
+
 // ---- timeline ---------------------------------------------------------------------------------
 function fire(e) {
     var what = e.what, v = e.value, i = choices(what).indexOf(v), k = "ABC".indexOf(what.charAt(what.length - 1));
@@ -365,6 +564,11 @@ function fire(e) {
     }
     else if (what === "isosurface") { live.iso = i; if (ISOS[i][1]) live.isoCtl = ISOS[i][1].slice(); sendIso(); }
     else if (what === "re-deal") out("fc", "fill", v);
+    else if (what === "drop object") { if (e.prop) dropObject(e.prop, true); }
+    else if (what === "remove") {
+        if (i === 0) live.props.pop(); else live.props = [];
+        placeAll();
+    }
     else if (what.substr(0, 8) === "compound") {
         var c = data.compounds[i], old = scene.fluids[k];
         var f = { density: c.density, viscosity: c.viscosity, flow: c.flow, look: c.look, model: c.model,
@@ -381,6 +585,7 @@ function sortTimeline() {
 }
 function addEvent(at, what, value) {
     var e = { at: Math.max(0, Math.round(at * 10) / 10), what: what, value: value };
+    if (what === "drop object") e.prop = described(value);
     if (what === "camera" && value === "this view") { e.cam = copy(live.cam); delete e.cam.from; }
     scene.timeline.push(e);
     sortTimeline();
@@ -471,6 +676,8 @@ function eventFor(key, i) {
 }
 function pick(key, i) {
     if (!ready) return;
+    if (key === "object") { dropper.object = i; dropper.lift = LIBRARY[OBJECTS[i]] ? LIBRARY[OBJECTS[i]].lift || 0 : 0; showDropper(); return; }
+    if (key === "placed") { picked = i; return; }
     if (key === "what") { draft.what = i; draft.value = 0; menu("mVal", choices(WHAT[i])); return; }
     if (key === "value") { draft.value = i; return; }
     if (key === "event") { evsel = i; return; }
@@ -519,7 +726,12 @@ function invent(k) {
 }
 function dice(key) {
     if (!ready) return;
-    if (key === "all") { rollScene(); scene.timeline = []; scene.loop = 0; showTimeline(); restart(); return; }
+    if (key === "all") {
+        rollScene(); scene.timeline = []; scene.loop = 0; showTimeline();
+        scene.props = [];
+        for (var n = pickint(3); n > 0; n--) { rollObject(); scene.props.push(described()); }
+        showDropper(); restart(); return;
+    }
     if (key === "looks") { for (var i = 0; i < 3; i++) { set("look" + i, roll("look" + i)); refresh("look" + i); } return; }
     if (key === "movement") {
         var keys = ["agitator", "force", "gravity", "pour", "camera"];
@@ -533,6 +745,8 @@ function dice(key) {
 // a number box or toggle in the patch changed: keep the scene in step so it saves what you see
 function ctl(key, value) {
     if (muted || !live) return;          // our own values echoing back from the patch
+    if (DROPKEYS[key]) { dropper[DROPKEYS[key]] = key === "dsize" ? Math.max(0.4, Math.min(2.2, value)) : value; return; }
+    if (key === "opacity") { opacity = Math.max(0.05, Math.min(1, value)); drawTank(); return; }
     if (CAMKEYS[key]) { camEdit(CAMKEYS[key], value); return; }
     if (key === "cglide") { scene.glide = Math.max(0, value); return; }
     if (key === "eAt") { draft.at = value; return; }
@@ -601,6 +815,13 @@ function upgrade(s) {
     for (k in d) if (s[k] === undefined) s[k] = d[k];
     return s;
 }
+// objects in the tank of some built-in scenes: [shape, x, z, lift, size, yaw]
+var TANKS = {
+    "Lawn day":     [["lawnmower", 0.1, 0, 0, 1.5, 0]],
+    "Crying shame": [["tear duct", 0.2, -0.2, 1.0, 1.4, 0], ["cup", -0.6, 0.3, 0, 1.0, 0]],
+    "Crystal well": [["gravity crystal", 0, 0, 0.9, 1.1, 0]],
+    "Gardening":    [["wheelbarrow", -0.5, 0.1, 0, 1.3, 20], ["water wheel", 0.8, -0.3, 0, 1.1, 0]]
+};
 // timed events for some of the built-in scenes: [loop, [seconds, what, value]...]
 var SCRIPTS = {
     "Lava lamp":    [40, [12, "camera", "close up"], [26, "camera", "crane up"]],
@@ -631,6 +852,10 @@ function recall(i) {
     var name = sceneNames()[i];
     if (BUILTIN[name]) {
         builtin(BUILTIN[name]);
+        var list = TANKS[name] || [];
+        for (var k = 0; k < list.length; k++)
+            scene.props.push({ shape: list[k][0], x: list[k][1], z: list[k][2], lift: list[k][3], size: list[k][4],
+                               yaw: list[k][5], pitch: 0, roll: 0, spin: 1 });
         var script = SCRIPTS[name];
         if (script) {
             scene.loop = script[0];

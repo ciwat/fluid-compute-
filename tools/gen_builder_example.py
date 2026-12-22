@@ -46,7 +46,9 @@ DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "
          + [f"{p}{k}" for p in ("mC", "mL", "mM") for k in range(3)]
          + ["mFill", "mSize", "mAg", "mFo", "mGr", "mPo", "mBo", "mCam", "mIso", "mN", "mScene"]
          + ["mWhat", "mVal", "mEv", "eAt", "eLoop", "eOn", "eRec", "eClk"]
-         + ["cdist", "chgt", "cang", "cspin", "caim", "clens", "cshake", "cglide"])
+         + ["cdist", "chgt", "cang", "cspin", "caim", "clens", "cshake", "cglide"]
+         + ["mObj", "mPlaced", "dx", "dz", "dlift", "dsize", "dyaw", "dpitch", "droll", "dspin", "dfall"]
+         + [f"o{c}{k}" for c in "ms" for k in range(10)])
 obj("js", "js fc_builder.js", 20, 760, 130, 1, 1)
 obj("rt", "route " + " ".join(DESTS), 20, 800, 1800, 1, len(DESTS) + 1)
 wire("js", 0, "rt", 0)
@@ -201,9 +203,45 @@ label("h-ev", "events", 430, 508, 45); menu("mEv", "event", 478, 506, 362)
 event_button("delete", "delete", 845, 506, 55); event_button("clear", "clear", 904, 506, 50)
 event_button("roll timeline", "roll", 958, 506, 90)
 
+# --- panel: object dropper ----------------------------------------------------------------------------
+for c, spread in (("m", 0), ("s", 1)):
+    for k in range(10):   # one mesh for the still parts of each object, one for its turning parts
+        i = f"o{c}{k}"
+        box(i, "newobj", "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 "
+            "@blend_enable 1 @depth_enable 1 @layer 12 @enable 0", [20 + 620 * spread, 2600 + 26 * k, 600, 22], 9, 2, ["", ""])
+        wire("rt", DESTS.index(i), i, 0)
+
+label("h-dr", "OBJECT DROPPER", 10, 540, 130)
+label("h-mObj", "object", 10, 560, 60); menu("mObj", "object", 10, 580, 140)
+for j, (i_, title) in enumerate((("dx", "x"), ("dz", "z"), ("dlift", "lift"), ("dsize", "size"), ("dyaw", "turn"),
+                                 ("dpitch", "tip"), ("droll", "roll"), ("dspin", "spin x"))):
+    number(i_, i_, title, 160 + 62 * j, 560, 58)
+switch("dfall", "fall in", 660, 580)
+box("ppad", "pictslider", None, [0, 0, 82, 82], 2, 2, ["int", "int"]); new("ppad", 780, 562, 78, 78)
+label("h-ppad", "drag: x / z", 780, 540, 90)
+obj("ppk", "pak 0 0", 750, 830, 60, 2, 1); obj("ppd", "prepend propdrag", 820, 830, 110)
+wire("ppad", 0, "ppk", 0); wire("ppad", 1, "ppk", 1); wire("ppk", 0, "ppd", 0); wire("ppd", 0, "js", 0)
+
+
+def prop_button(text, cmd, x, y, w):
+    b = nid("tb"); box(b, "textbutton", text, [0, 0, w, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, x, y, w)
+    i = nid("tm"); msg(i, f"prop {cmd}", x, 860, 90)
+    wire(b, 0, i, 0); wire(i, 0, "js", 0)
+
+
+prop_button("DROP", "drop", 10, 614, 60); prop_button("roll object", "roll", 76, 614, 80)
+b = nid("tb"); box(b, "textbutton", "load OBJ", [0, 0, 70, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, 162, 614, 70)
+obj("objb", "t b", 162, 890, 30, 1, 1); box("objd", "newobj", "opendialog", [200, 890, 75, 22], 1, 2, ["", "bang"])
+obj("objp", "prepend objfile", 285, 890, 100)
+wire(b, 0, "objb", 0); wire("objb", 0, "objd", 0); wire("objd", 0, "objp", 0); wire("objp", 0, "js", 0)
+label("h-pl", "placed", 246, 616, 50); menu("mPlaced", "placed", 298, 614, 190)
+prop_button("move to these values", "move", 494, 614, 130); prop_button("remove", "remove", 630, 614, 60)
+prop_button("clear all", "clear", 696, 614, 60)
+label("h-opacity", "object opacity", 880, 560, 90); num("opacity", 0, 0); new("opacity", 880, 580, 55); feed("opacity", "opacity")
+
 panel = m.patch["patcher"]
 panel["openinpresentation"] = 1
-panel["rect"] = [40.0, 60.0, 1380.0, 600.0]
+panel["rect"] = [40.0, 60.0, 1380.0, 690.0]
 
 if __name__ == "__main__":
     out = pathlib.Path(__file__).resolve().parent.parent / "examples" / "fluid_builder.maxpat"

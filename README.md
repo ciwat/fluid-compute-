@@ -317,3 +317,13 @@ scene after that many seconds (0 = never). A restart puts everything back to the
 **Camera.** Distance, height, angle, spin, aim height, lens and shake, or drag in the pad.
 `glide s` is how long a change of view takes. The preset menu includes moving shots (dolly in,
 pull back, crane up, vertigo). `this view` in the timeline stores the camera as it is now.
+
+**Object dropper.** Pick an object, set x, z, lift above the floor, size, turn, tip and roll (or drag
+in the x/z pad), and press `DROP`; `fall in` lets it drop from above. The fluid and rigid bodies
+collide with it. Lawnmower, gravity crystal, water wheel, egg beater and windmill have turning parts
+(`spin x` sets the speed, 0 stops them); the crystal also pulls fluid toward it; the tear duct drips
+and the nose sneezes while no pour is running. `load OBJ` takes your own OBJ: its triangles are drawn
+and up to 48 boxes around its surface collide. Objects are saved with the scene and can be dropped or
+removed from the timeline. Limit 10 objects, 96 parts. Needs the external with the `prim` message and
+`fc_props.js` next to the patch. In liquid-surface mode objects are drawn over the liquid, so lower
+`object opacity` to see what is under it.
