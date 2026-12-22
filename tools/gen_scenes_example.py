@@ -34,12 +34,70 @@ for b in g.boxes:
     elif bx["id"] == "setup":
         bx["text"] = SETUP
     elif bx["id"] == "mult":      # object depth: ducks, with the depth shader on the multiple itself
-        bx["text"] = "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
+        bx["text"] = "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_md"
     elif bx["id"] == "shape":
-        bx["text"] = "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_o"
+        bx["text"] = "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_md"
         bx["outlettype"] = ["jit_matrix", ""]
     elif bx["id"] == "c-cam":
         bx["text"] = "All four cameras (three captures + the visible world) share one pose and the default 45 degree lens."
+# --- model shaders: blend tint -> texture, and droplet -> original shape -------------------------
+# Both assume the model is centred and spans about -1..1 (jit.gl.model @normalize 1).
+MORPH = '''uniform float shapemix;    // 0: every vertex on a sphere (a droplet), 1: the model's own shape
+vec3 morph(vec3 p){
+    float len = length(p);
+    return (len > 1.0e-5) ? mix(p * (0.75 / len), p, shapemix) : p;
+}'''
+SHAPEMIX = '<param name="shapemix" type="float" default="1.0" />'
+model_shaders = {}
+model_shaders["fc_model_depth.jxs"] = g.jxs(
+    "fc_model_depth", "Object depth for instanced models, with the same droplet/shape blend as fc_model_look.",
+    g.MV + [SHAPEMIX], ["MV", "MVP", "pos", "shapemix"], [],
+    '''#version 330 core
+in vec3 pos;
+uniform mat4 MV;
+uniform mat4 MVP;
+''' + MORPH + '''
+out jit_PerVertex { smooth float vdepth; } jit_out;
+void main(){
+    vec3 p = morph(pos);
+    jit_out.vdepth = max(-(MV * vec4(p, 1.0)).z, 0.0);
+    gl_Position = MVP * vec4(p, 1.0);
+}''', g.DEPTH_FP % "")
+model_shaders["fc_model_look.jxs"] = g.jxs(
+    "fc_model_look", "Instanced models: texmix blends the flat tint into the model texture, shapemix a droplet into the model shape.",
+    g.MV + ['<param name="textureMatrix0" type="mat4" state="TEXTURE0_MATRIX" />',
+            '<param name="normal" type="vec3" state="NORMAL" />', '<param name="uv" type="vec2" state="TEXCOORD" />',
+            SHAPEMIX, '<param name="texmix" type="float" default="0.0" />',
+            '<param name="tint" type="vec3" default="1.0 0.82 0.1" />', '<param name="tex0" type="int" default="0" />'],
+    ["MV", "MVP", "textureMatrix0", "pos", "normal", "uv", "shapemix"], ["texmix", "tint", "tex0"],
+    '''#version 330 core
+in vec3 pos;
+in vec3 normal;
+in vec2 uv;
+uniform mat4 MV;
+uniform mat4 MVP;
+uniform mat4 textureMatrix0;
+''' + MORPH + '''
+out jit_PerVertex { smooth vec3 n; smooth vec2 texcoord0; } jit_out;
+void main(){
+    vec3 p = morph(pos);
+    vec3 round_n = (length(pos) > 1.0e-5) ? normalize(pos) : normal;
+    jit_out.n = mat3(MV) * normalize(mix(round_n, normal, shapemix) + vec3(1.0e-6));
+    jit_out.texcoord0 = vec2(textureMatrix0 * vec4(uv, 0.0, 1.0));
+    gl_Position = MVP * vec4(p, 1.0);
+}''',
+    '''#version 330 core
+in jit_PerVertex { smooth vec3 n; smooth vec2 texcoord0; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform sampler2D tex0;    // the model texture (not a rectangle texture)
+uniform float texmix;      // 0: flat tint, 1: texture
+uniform vec3 tint;
+void main(){
+    vec3 base = mix(tint, texture(tex0, jit_in.texcoord0).rgb, texmix);
+    float light = 0.3 + 0.7 * max(dot(normalize(jit_in.n), normalize(vec3(0.4, 0.7, 0.6))), 0.0);
+    outColor = vec4(base * light, 1.0);
+}''')
+
 # the cone gridshape is gone; instance outlets now go through [route 0 1 2]
 drop = {("fc", 1, "mult", 0), ("fc", 2, "mult", 1), ("fc", 3, "mult", 2)}
 g.lines[:] = [l for l in g.lines if (l["patchline"]["source"][0], l["patchline"]["source"][1],
@@ -62,8 +120,8 @@ wire("fc", 1, "rpos", 0); wire("fc", 2, "rrot", 0); wire("fc", 3, "rscl", 0)
 MULT = "jit.gl.multiple {ctx} @targetname {t} @glparams position rotate scale"
 Y += 30
 # group 0: ducks
-obj("duckM", MULT.format(ctx=W, t="duck_vis"), [20, Y, 430, 22], 3, 2)
-obj("duckV", f"jit.gl.model {W} @name duck_vis @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", [460, Y, 470, 22], 1, 2, ["jit_matrix", ""])
+obj("duckM", MULT.format(ctx=W, t="duck_vis") + " @shader fcs_sh_look", [20, Y, 430, 22], 3, 2)
+obj("duckV", f"jit.gl.model {W} @name duck_vis @automatic 0 @shader fcs_sh_look", [460, Y, 470, 22], 1, 2, ["jit_matrix", ""])
 msg("duckR", f"read {DUCK}", [940, Y, 90, 22])
 obj("coneV", f"jit.gl.gridshape {W} @name cone_vis @shape cone @dim 16 16 @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", [1130, Y, 340, 22], 1, 2, ["jit_matrix", ""])
 msg("depthR", f"read {DUCK}", [1035, Y, 90, 22])   # loads the depth copy of the duck
@@ -103,6 +161,38 @@ msg("wfx0", "depth_enable 0", [130, Y, 100, 22])
 com("c-wf", "Wireframes ignore depth by default (always visible); depth_enable 1 hides the parts behind the isosurface.", [240, Y, 700, 20])
 for m in ("bsM", "bbM", "bsV", "bbV"):
     wire("wfx", 0, m, 0); wire("wfx0", 0, m, 0)
+
+# --- model look: mix the model's own texture and shape back in -----------------------------------
+Y += 36
+com("c-mlook", "Model look. texture: 0 flat tint, 1 the model's image (load it with [texture image]). "
+    "shape: 0 droplet, 1 the model. [load model] swaps in your own file.", [20, Y, 900, 20])
+Y += 25
+obj("shLook", f"jit.gl.shader {W} @name fcs_sh_look @file fc_model_look.jxs", [20, Y, 400, 22], 1, 2, ["", ""])
+obj("shMD", "jit.gl.shader fcs_o @name fcs_sh_md @file fc_model_depth.jxs", [430, Y, 370, 22], 1, 2, ["", ""])
+obj("mtex", f"jit.gl.texture {W} @name fcs_model_tex @rectangle 0", [810, Y, 330, 22], 1, 2, ["jit_gl_texture", ""])
+Y += 30
+com("c-tm", "texture", [20, Y, 55, 20])
+box("tm", "flonum", None, [80, Y, 50, 22], 1, 2, ["", "bang"], minimum=0.0, maximum=1.0)
+obj("tmP", "prepend param texmix", [135, Y, 130, 22])
+com("c-sm", "shape", [275, Y, 45, 20])
+box("sm", "flonum", None, [325, Y, 50, 22], 1, 2, ["", "bang"], minimum=0.0, maximum=1.0)
+obj("smP", "prepend param shapemix", [380, Y, 150, 22])
+msg("sm1", "1.", [535, Y, 30, 22])
+msg("imgB", "bang", [580, Y, 40, 22]); com("c-img", "texture image", [625, Y, 90, 20])
+obj("imgD", "opendialog", [720, Y, 75, 22], 1, 2, ["", "bang"])
+obj("imgR", "prepend read", [800, Y, 85, 22])
+msg("imgA", "texture fcs_model_tex", [895, Y, 140, 22])
+msg("mdlB", "bang", [1050, Y, 40, 22]); com("c-mdl", "load model", [1095, Y, 75, 20])
+obj("mdlD", "opendialog", [1175, Y, 75, 22], 1, 2, ["", "bang"])
+obj("mdlR", "prepend read", [1255, Y, 85, 22])
+wire("tm", 0, "tmP", 0); wire("tmP", 0, "shLook", 0)
+wire("sm", 0, "smP", 0); wire("smP", 0, "shLook", 0); wire("smP", 0, "shMD", 0)
+wire("lb", 0, "sm1", 0); wire("sm1", 0, "sm", 0)
+wire("imgB", 0, "imgD", 0); wire("imgR", 0, "mtex", 0)
+wire("imgA", 0, "duckV", 0); wire("imgA", 0, "duckM", 0)
+obj("imgT", "t b s", [1350, Y, 45, 22], 1, 2, ["bang", ""])
+wire("imgD", 0, "imgT", 0); wire("imgT", 1, "imgR", 0); wire("imgT", 0, "imgA", 0)
+wire("mdlB", 0, "mdlD", 0); wire("mdlD", 0, "mdlR", 0); wire("mdlR", 0, "duckV", 0); wire("mdlR", 0, "shape", 0)
 
 # --- isosurface + SSF overlay --------------------------------------------------------------
 Y += 36
@@ -195,6 +285,8 @@ if __name__ == "__main__":
     explicit_multiple(pat["patcher"])
     quiet_status(pat["patcher"])
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for name, text in model_shaders.items():
+        open(os.path.join(root, "examples", "shaders", name), "w", newline="\n").write(text)
     with open(os.path.join(root, "examples", "fluid_scene_tester.maxpat"), "w") as f:
         json.dump(pat, f, indent=1); f.write("\n")
     print("wrote fluid_scene_tester.maxpat", len(g.boxes), "boxes")
