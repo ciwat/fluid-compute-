@@ -186,10 +186,10 @@ for j, n in enumerate(("isoR", "isoGn", "isoB")):
 box("isoD", "toggle", None, [X, Y + 294, 24, 24], 1, 1, ["int"], parameter_enable=0)
 com("c-isD", "depth test", X + 28, Y + 296, 70); obj("isoDp", "prepend depth_enable", X + 100, Y + 294, 130)
 box("isoW", "toggle", None, [X + 250, Y + 294, 24, 24], 1, 1, ["int"], parameter_enable=0)
-com("c-isW", "wireframe", X + 278, Y + 296, 70); obj("isoWp", "expr $i1 + 1", X + 350, Y + 294, 80, 1, 1)
+com("c-isW", "wireframe", X + 278, Y + 296, 70)
 msg("isoWm", "poly_mode $1 $1", X + 440, Y + 294, 110)
 wire("isoD", 0, "isoDp", 0); wire("isoDp", 0, "iso", 0)
-wire("isoW", 0, "isoWp", 0); wire("isoWp", 0, "isoWm", 0); wire("isoWm", 0, "iso", 0)
+wire("isoW", 0, "isoWm", 0); wire("isoWm", 0, "iso", 0)
 # starting values
 obj("isoI", "loadbang", X, Y + 330, 60)
 obj("isoIt", "t b b b b b b", X + 70, Y + 330, 100, 1, 6)

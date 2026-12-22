@@ -3893,24 +3893,6 @@
       },
       {
         "box": {
-          "id": "isoWp",
-          "maxclass": "newobj",
-          "patching_rect": [
-            1560.0,
-            1599.0,
-            80.0,
-            22.0
-          ],
-          "numinlets": 1,
-          "numoutlets": 1,
-          "outlettype": [
-            ""
-          ],
-          "text": "expr $i1 + 1"
-        }
-      },
-      {
-        "box": {
           "id": "isoWm",
           "maxclass": "message",
           "patching_rect": [
@@ -9868,18 +9850,6 @@
         "patchline": {
           "source": [
             "isoW",
-            0
-          ],
-          "destination": [
-            "isoWp",
-            0
-          ]
-        }
-      },
-      {
-        "patchline": {
-          "source": [
-            "isoWp",
             0
           ],
           "destination": [
