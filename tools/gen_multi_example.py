@@ -165,8 +165,8 @@ box("blendm", "umenu", None, [X + 55, Y + 90, 110, 22], 1, 3, ["int", "", ""], i
 obj("blsel", "select 0 1 2 3 4", X + 175, Y + 90, 110, 1, 6)
 wire("blendm", 0, "blsel", 0)
 for i, (name, factors) in enumerate(BLENDS):
-    msg(f"bm{i}", f"blend_mode {factors}", X + 100 * i, Y + 120, 96)
-    wire("blsel", i, f"bm{i}", 0); wire(f"bm{i}", 0, "iso", 0)
+    msg(f"bld{i}", f"blend_mode {factors}", X + 100 * i, Y + 120, 96)
+    wire("blsel", i, f"bld{i}", 0); wire(f"bld{i}", 0, "iso", 0)
 
 for i, (label, i_id) in enumerate((("opacity", "isoA"), ("level", "isoL"), ("red", "isoR"), ("green", "isoGn"), ("blue", "isoB"))):
     com(f"c-{i_id}", label, X + 90 * i, Y + 150, 60); num(i_id, X + 90 * i, Y + 172)
