@@ -231,7 +231,7 @@ def prop_button(text, cmd, x, y, w):
 
 
 prop_button("DROP", "drop", 10, 614, 60); prop_button("roll object", "roll", 76, 614, 80)
-b = nid("tb"); box(b, "textbutton", "load OBJ", [0, 0, 70, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, 162, 614, 70)
+b = nid("tb"); box(b, "textbutton", "load model", [0, 0, 70, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, 162, 614, 70)
 obj("objb", "t b", 162, 890, 30, 1, 1); box("objd", "newobj", "opendialog", [200, 890, 75, 22], 1, 2, ["", "bang"])
 obj("objp", "prepend objfile", 285, 890, 100)
 wire(b, 0, "objb", 0); wire("objb", 0, "objd", 0); wire("objd", 0, "objp", 0); wire("objp", 0, "js", 0)

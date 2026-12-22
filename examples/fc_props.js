@@ -121,7 +121,7 @@ function define(name, col, parts, more) {
         part(SPHERE, [0.41, 0.4, 0.1], [0.04], { col: dark }), part(SPHERE, [0.41, 0.4, -0.1], [0.04], { col: dark })]);
 })();
 var OBJECTS = [];
-(function () { for (var k in LIBRARY) OBJECTS.push(k); OBJECTS.push("loaded OBJ"); })();
+(function () { for (var k in LIBRARY) OBJECTS.push(k); OBJECTS.push("loaded model"); })();
 
 // ---- quaternions ------------------------------------------------------------------------------
 function qmul(a, b) {
@@ -214,7 +214,7 @@ function shapeTris(type, a, b, c, th) {
 // t = { shape, x, z, lift, size, yaw, pitch, roll, spin, obj }
 // Returns parts in world orientation about the object's origin, its spin and its lowest point.
 function build(t, loaded) {
-    var def = t.shape === "loaded OBJ" ? loaded : LIBRARY[t.shape];
+    var def = LIBRARY[t.shape] || (t.obj ? loaded : null);
     if (!def) return null;
     var q = qeuler(t.pitch, t.yaw, t.roll), size = t.size, parts = [], tris = [], turning = [], i, j, low = 1e9;
     var spinning = def.spin && t.spin !== 0;
@@ -241,10 +241,10 @@ function build(t, loaded) {
             else vert(tris, v, n, col);
         }
     }
-    if (def.mesh) for (i = 0; i < def.mesh.length; i++) {       // a loaded OBJ draws its own triangles
+    if (def.mesh) for (i = 0; i < def.mesh.length; i++) {       // a loaded model draws its own triangles
         var m = def.mesh[i], mp = qrot(q, [m.p[0] * size, m.p[1] * size, m.p[2] * size]);
         low = Math.min(low, mp[1]);
-        vert(tris, mp, qrot(q, m.n), def.col);
+        vert(tris, mp, qrot(q, m.n), m.c || def.col);
     }
     if (def.mesh) tris = tris.slice(tris.length - def.mesh.length * 12);   // the collision boxes are not drawn
     return { parts: parts, tris: tris, turning: turning, pivot: pivot, axis: axis,
@@ -275,7 +275,56 @@ function prims(b, origin, angle, velocity, s) {
     return out;
 }
 
-// ---- loading an OBJ: its triangles are drawn, boxes around its surface collide ------------------
+// ---- loading a model (OBJ or GLB): its triangles are drawn, boxes around its surface collide -----
+var DRAWTRIS = 20000, READTRIS = 300000;
+var PLAIN = [0.75, 0.76, 0.8];
+
+// merge vertices that share a cell, and drop the triangles that collapse
+function thin(verts, faces, cells) {
+    var map = {}, sum = [], to = [], out = [], i, k;
+    for (i = 0; i < verts.length; i++) {
+        var v = verts[i], key = Math.round(v[0] * cells) + "," + Math.round(v[1] * cells) + "," + Math.round(v[2] * cells);
+        if (map[key] === undefined) { map[key] = sum.length; sum.push([0, 0, 0, 0]); }
+        to[i] = map[key];
+        for (k = 0; k < 3; k++) sum[to[i]][k] += v[k];
+        sum[to[i]][3]++;
+    }
+    for (i = 0; i < faces.length; i++) {
+        var a = to[faces[i][0]], b = to[faces[i][1]], c = to[faces[i][2]];
+        if (a !== b && b !== c && a !== c) out.push([a, b, c, faces[i][3]]);
+    }
+    return { verts: sum.map(function (q) { return [q[0] / q[3], q[1] / q[3], q[2] / q[3]]; }), faces: out };
+}
+
+// faces are [a, b, c, colour]; the model is centred and its longest side made 1
+function modelFrom(verts, faces) {
+    var i, k;
+    if (!verts.length || !faces.length) return null;
+    var lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (i = 0; i < faces.length; i++) for (var j = 0; j < 3; j++) {      // only vertices that are drawn
+        var p = verts[faces[i][j]];
+        for (k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+    }
+    var scale = 1 / (Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1);
+    for (i = 0; i < verts.length; i++) for (k = 0; k < 3; k++) verts[i][k] = (verts[i][k] - (lo[k] + hi[k]) / 2) * scale;
+    var detail;
+    for (detail = 96; faces.length > DRAWTRIS && detail >= 12; detail = Math.floor(detail * 0.75)) {
+        var t = thin(verts, faces, detail);
+        if (t.faces.length <= DRAWTRIS) { verts = t.verts; faces = t.faces; }
+    }
+    var mesh = [];
+    for (i = 0; i < faces.length; i++) {
+        var a = verts[faces[i][0]], b = verts[faces[i][1]], c = verts[faces[i][2]], col = faces[i][3];
+        var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        var nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
+        var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1, nn = [nx / l, ny / l, nz / l];
+        mesh.push({ p: a, n: nn, c: col }, { p: b, n: nn, c: col }, { p: c, n: nn, c: col });
+    }
+    var boxes = null, cells;
+    for (cells = 10; cells >= 3; cells--) { boxes = voxelBoxes(verts, faces, cells); if (boxes.length <= 48) break; }
+    return { col: PLAIN, parts: boxes.slice(0, 48), mesh: mesh };
+}
+
 function parseObj(text) {
     var verts = [], faces = [], lines = text.split("\n"), i, k;
     for (i = 0; i < lines.length; i++) {
@@ -286,24 +335,140 @@ function parseObj(text) {
             for (k = 1; k < w.length; k++) { var n = parseInt(w[k], 10); ids.push(n < 0 ? verts.length + n : n - 1); }
             for (k = 2; k < ids.length; k++) if (verts[ids[0]] && verts[ids[k - 1]] && verts[ids[k]]) faces.push([ids[0], ids[k - 1], ids[k]]);
         }
+        if (faces.length > READTRIS) return null;
     }
-    if (!verts.length || !faces.length || faces.length > 30000) return null;
-    var lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-    for (i = 0; i < verts.length; i++) for (k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], verts[i][k]); hi[k] = Math.max(hi[k], verts[i][k]); }
-    var scale = 1 / (Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1);
-    for (i = 0; i < verts.length; i++) for (k = 0; k < 3; k++) verts[i][k] = (verts[i][k] - (lo[k] + hi[k]) / 2) * scale;
-    var mesh = [];
-    for (i = 0; i < faces.length; i++) {
-        var a = verts[faces[i][0]], b = verts[faces[i][1]], c = verts[faces[i][2]];
-        var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        var nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
-        var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1, nn = [nx / l, ny / l, nz / l];
-        mesh.push({ p: a, n: nn }, { p: b, n: nn }, { p: c, n: nn });
-    }
-    var boxes = null, cells;
-    for (cells = 10; cells >= 3; cells--) { boxes = voxelBoxes(verts, faces, cells); if (boxes.length <= 48) break; }
-    return { col: [0.75, 0.76, 0.8], parts: boxes.slice(0, 48), mesh: mesh };
+    return modelFrom(verts, faces);
 }
+
+// ---- GLB (binary glTF 2.0). `read(offset, count)` returns that many bytes of the file -------------
+function u32(b, o) { return ((b[o] & 255) | (b[o + 1] & 255) << 8 | (b[o + 2] & 255) << 16 | (b[o + 3] & 255) << 24) >>> 0; }
+var COMPONENT = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+function component(b, o, type, normalized) {
+    var x, max;
+    if (type === 5126) {                                   // IEEE float, little endian
+        var u = u32(b, o), e = (u >>> 23) & 255, m = u & 0x7fffff, sign = u >>> 31 ? -1 : 1;
+        return e === 0 ? sign * m * Math.pow(2, -149) : sign * (m + 0x800000) * Math.pow(2, e - 150);
+    }
+    if (type === 5125) return u32(b, o);
+    if (type === 5121 || type === 5120) { x = b[o] & 255; max = 255; }
+    else { x = (b[o] & 255) | (b[o + 1] & 255) << 8; max = 65535; }
+    if (type === 5120 || type === 5122) { if (x > max >> 1) x -= max + 1; max >>= 1; }
+    return normalized ? Math.max(x / max, -1) : x;
+}
+
+// column-major 4x4, as glTF stores them
+function mmul(a, b) {
+    var r = [], i, j;
+    for (j = 0; j < 4; j++) for (i = 0; i < 4; i++)
+        r[4 * j + i] = a[i] * b[4 * j] + a[4 + i] * b[4 * j + 1] + a[8 + i] * b[4 * j + 2] + a[12 + i] * b[4 * j + 3];
+    return r;
+}
+var IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+function nodeMatrix(n) {
+    if (n.matrix) return n.matrix;
+    var q = n.rotation || [0, 0, 0, 1], s = n.scale || [1, 1, 1], t = n.translation || [0, 0, 0];
+    var x = q[0], y = q[1], z = q[2], w = q[3];
+    return [(1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
+            2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
+            2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0,
+            t[0], t[1], t[2], 1];
+}
+
+// returns a model, or a string saying why the file cannot be used
+function parseGlb(read, size) {
+    var head = read(0, 12);
+    if (size < 20 || u32(head, 0) !== 0x46546c67) return "not a GLB file";
+    if (u32(head, 4) !== 2) return "only glTF 2.0 is supported";
+    var at = 12, json = null, bin = -1, i, j;
+    while (at + 8 <= size) {
+        var h = read(at, 8), len = u32(h, 0), type = u32(h, 4);
+        if (type === 0x4e4f534a && json === null) {
+            if (len > 4000000) return "its scene description is too large";
+            var bytes = read(at + 8, len), text = "";
+            for (i = 0; i < bytes.length; i += 4000) text += String.fromCharCode.apply(String, bytes.slice(i, i + 4000).map(function (c) { return c & 255; }));
+            json = JSON.parse(text.replace(/[\s\u0000]+$/, ""));
+        }
+        else if (type === 0x004e4942 && bin < 0) bin = at + 8;
+        at += 8 + len;
+    }
+    if (!json || bin < 0 || !json.meshes) return "no mesh data inside";
+    var required = json.extensionsRequired || [];
+    for (i = 0; i < required.length; i++) {
+        if (required[i] === "KHR_draco_mesh_compression") return "it is Draco compressed; export it again with compression off";
+        if (required[i] === "EXT_meshopt_compression") return "it is meshopt compressed; export it again with compression off";
+    }
+
+    function values(index, width) {                        // an accessor as a flat array of numbers
+        var a = json.accessors[index];
+        if (a.sparse || a.bufferView === undefined) throw "uses sparse data, which is not supported";
+        var v = json.bufferViews[a.bufferView], c = COMPONENT[a.componentType];
+        if (v.buffer || (json.buffers[0] && json.buffers[0].uri)) throw "keeps its data in another file";
+        if (a.count > 3 * READTRIS) throw "has too many triangles; reduce it first";
+        var stride = v.byteStride || c * width;
+        var data = read(bin + (v.byteOffset || 0) + (a.byteOffset || 0), stride * (a.count - 1) + c * width);
+        var out = [], n, k;
+        for (n = 0; n < a.count; n++) for (k = 0; k < width; k++) out.push(component(data, n * stride + k * c, a.componentType, a.normalized));
+        return out;
+    }
+
+    var verts = [], faces = [];
+    function add(mesh, m) {
+        // a mirrored node turns its triangles inside out
+        var flip = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]) < 0;
+        mesh.primitives.forEach(function (pr) {
+            var mode = pr.mode === undefined ? 4 : pr.mode;
+            if (mode < 4 || pr.attributes.POSITION === undefined) return;     // points and lines
+            var p = values(pr.attributes.POSITION, 3), base = verts.length, k;
+            for (k = 0; k < p.length; k += 3)
+                verts.push([m[0] * p[k] + m[4] * p[k + 1] + m[8] * p[k + 2] + m[12],
+                            m[1] * p[k] + m[5] * p[k + 1] + m[9] * p[k + 2] + m[13],
+                            m[2] * p[k] + m[6] * p[k + 1] + m[10] * p[k + 2] + m[14]]);
+            var idx = [];
+            if (pr.indices !== undefined) idx = values(pr.indices, 1);
+            else for (k = 0; k < p.length / 3; k++) idx.push(k);
+            var mat = pr.material !== undefined && json.materials ? json.materials[pr.material] : null;
+            var f = mat && mat.pbrMetallicRoughness && mat.pbrMetallicRoughness.baseColorFactor;
+            // the factor is linear light; a white one usually means the colour is in a texture
+            var col = f && (f[0] < 0.99 || f[1] < 0.99 || f[2] < 0.99) ? [Math.pow(f[0], 1 / 2.2), Math.pow(f[1], 1 / 2.2), Math.pow(f[2], 1 / 2.2)] : PLAIN;
+            var count = mode === 4 ? Math.floor(idx.length / 3) : idx.length - 2;
+            for (k = 0; k < count; k++) {
+                var a, b, c;
+                if (mode === 4) { a = idx[3 * k]; b = idx[3 * k + 1]; c = idx[3 * k + 2]; }
+                else if (mode === 5) { a = idx[k]; b = idx[k + 1 + (k & 1)]; c = idx[k + 2 - (k & 1)]; }     // strip
+                else { a = idx[0]; b = idx[k + 1]; c = idx[k + 2]; }                                          // fan
+                if (a === b || b === c || a === c) continue;
+                faces.push(flip ? [base + a, base + c, base + b, col] : [base + a, base + b, base + c, col]);
+            }
+            if (faces.length > READTRIS) throw "has too many triangles; reduce it first";
+        });
+    }
+    var seen = 0, world = [], meshNodes = [];
+    function walk(index, parent) {
+        var n = json.nodes[index];
+        if (++seen > 10000) throw "has a node loop";
+        var m = world[index] = mmul(parent, nodeMatrix(n));
+        if (n.mesh !== undefined) meshNodes.push(index);
+        (n.children || []).forEach(function (c) { walk(c, m); });
+    }
+    // A rigged mesh is placed by its skeleton, not its own node: in the bind pose every joint
+    // gives the same placement, so the first one serves.
+    function placed(n, m) {
+        if (n.skin === undefined) return m;
+        var skin = json.skins[n.skin], joint = world[skin.joints[0]];
+        if (!joint) return IDENTITY;
+        return skin.inverseBindMatrices === undefined ? joint : mmul(joint, values(skin.inverseBindMatrices, 16).slice(0, 16));
+    }
+    try {
+        var scene = json.scenes && json.scenes[json.scene || 0];
+        if (scene && scene.nodes) {
+            scene.nodes.forEach(function (r) { walk(r, IDENTITY); });
+            meshNodes.forEach(function (i) { add(json.meshes[json.nodes[i].mesh], placed(json.nodes[i], world[i])); });
+        }
+        else json.meshes.forEach(function (mesh) { add(mesh, IDENTITY); });
+    } catch (e) { return String(e); }
+    return modelFrom(verts, faces) || "no triangles inside";
+}
+
 function voxelBoxes(verts, faces, cells) {
     var s = 1 / cells, full = {}, i, j, k, f;
     function cell(v) { return Math.min(cells - 1, Math.max(0, Math.floor((v + 0.5) / s))); }

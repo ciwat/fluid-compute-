@@ -325,7 +325,7 @@ pull back, crane up, vertigo). `this view` in the timeline stores the camera as 
 in the x/z pad), and press `DROP`; `fall in` lets it drop from above. The fluid and rigid bodies
 collide with it. Lawnmower, gravity crystal, water wheel, egg beater and windmill have turning parts
 (`spin x` sets the speed, 0 stops them); the crystal also pulls fluid toward it; the tear duct drips
-and the nose sneezes while no pour is running. `load OBJ` takes your own OBJ: its triangles are drawn
+and the nose sneezes while no pour is running. `load model` takes your own GLB or OBJ (no Draco or meshopt compression, up to 300000 triangles, textures not shown). With an OBJ: its triangles are drawn
 and up to 48 boxes around its surface collide. Objects are saved with the scene and can be dropped or
 removed from the timeline. Limit 10 objects, 96 parts. Needs the external with the `prim` message and
 `fc_props.js` next to the patch. In liquid-surface mode objects are drawn over the liquid, so lower

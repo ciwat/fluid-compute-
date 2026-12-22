@@ -126,7 +126,11 @@ function here() { return this.patcher.filepath.replace(/[^\/]*$/, ""); }
 function readtext(path) {
     var f = new File(path, "read"), s = "";
     if (!f.isopen) return null;
-    while (f.position < f.eof) s += f.readstring(4000);
+    while (f.position < f.eof) {
+        var at = f.position, piece = f.readstring(4000);
+        if (!piece || f.position <= at) break;       // binary data can stall a text read
+        s += piece;
+    }
     f.close();
     return s;
 }
@@ -379,10 +383,38 @@ function sendIso() {
 }
 
 // ---- objects ----------------------------------------------------------------------------------
-function loadObj(path) {
+function readGlb(path) {
+    var f = new File(path, "read");
+    if (!f.isopen) return "cannot open it";
+    function read(offset, count) {
+        var out = [];
+        f.position = offset;
+        while (out.length < count) {
+            var piece = f.readbytes(Math.min(4096, count - out.length));
+            if (!piece || !piece.length) throw "the file ends early";
+            out.push.apply(out, piece);
+        }
+        return out;
+    }
+    var def;
+    try { def = parseGlb(read, f.eof); } catch (e) { def = String(e); }
+    f.close();
+    return def;
+}
+function loadObj(path) {                       // a model for the dropper: .glb or .obj
     if (objCache[path] !== undefined) return objCache[path];
-    var text = readtext(path), def = text ? parseObj(text) : null;
-    if (!def) post("fc_builder: cannot use " + path + " (needs an OBJ file with faces, up to 30000 triangles)\n");
+    var def = null, why = "only .glb and .obj files can be loaded";
+    if (/\.glb$/i.test(path)) {
+        def = readGlb(path);
+        if (typeof def === "string") { why = def; def = null; }
+    }
+    else if (/\.obj$/i.test(path)) {
+        var text = readtext(path);
+        def = text ? parseObj(text) : null;
+        why = "it needs faces, and at most 300000 triangles";
+    }
+    if (!def) post("fc_builder: cannot use " + path + " (" + why + ")\n");
+    else post("fc_builder: loaded " + path + ": " + def.mesh.length / 3 + " triangles, " + def.parts.length + " collision boxes\n");
     return (objCache[path] = def);
 }
 function primCount(extra) {
@@ -553,7 +585,7 @@ function described(shape) {
     var t = copy(dropper);
     delete t.object; delete t.fall;
     t.shape = shape || OBJECTS[dropper.object];
-    if (t.shape === "loaded OBJ") t.obj = objPath;
+    if (t.shape === "loaded model") t.obj = objPath;
     return t;
 }
 function showDropper() {
@@ -565,7 +597,7 @@ function prop(cmd) {
     if (!ready) return;
     var t = described();
     if (cmd === "drop") {
-        if (t.shape === "loaded OBJ" && !objPath) { post("fc_builder: load an OBJ first\n"); return; }
+        if (t.shape === "loaded model" && !objPath) { post("fc_builder: load a model first\n"); return; }
         if (recording) { fire(addEvent(time, "drop object", t.shape)); return; }
         t.id = ++uid;
         if (dropObject(t, dropper.fall)) scene.props.push(copy(t));

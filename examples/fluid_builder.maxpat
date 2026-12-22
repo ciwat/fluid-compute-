@@ -13511,7 +13511,7 @@
             "",
             "int"
           ],
-          "text": "load OBJ",
+          "text": "load model",
           "parameter_enable": 0,
           "presentation": 1,
           "presentation_rect": [
