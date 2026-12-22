@@ -1037,6 +1037,26 @@ static void test_pour_and_stirrer() {
     CHECK(ps.take_error().empty(), "unexpected error");
 }
 
+static void test_ghosts_and_well() {
+    std::printf("hidden spheres and gravity well\n");
+    ParticleSystem ps(3000);
+    ps.set_bounds(-2.0f, 2.0f);
+    ps.set_param("viscosity", 100.0f);
+    for (int f = 0; f < 60; ++f) ps.step(0.02f);
+    for (int f = 0; f < 60; ++f) { ps.set_ghost(3, {0.0f, -1.8f, 0.0f}, 0.5f); ps.step(0.02f); }
+    int inside = 0;
+    for (const auto& q : ps.positions()) inside += std::sqrt(q.x * q.x + (q.y + 1.8f) * (q.y + 1.8f) + q.z * q.z) < 0.499f;
+    CHECK(inside == 0 && ps.stats().max_speed < 8.0f, "%d inside the hidden sphere, speed %.1f", inside, ps.stats().max_speed);
+    ps.clear_ghosts();
+    ps.set_tilt(0.0f, 0.0f, 0.001f);
+    ps.set_well({0.0f, 0.5f, 0.0f}, 12.0f, 0.8f, 0.0f);
+    for (int f = 0; f < 250; ++f) ps.step(0.02f);
+    float mx = 0, my = 0, mz = 0;
+    for (const auto& q : ps.positions()) { mx += q.x; my += q.y; mz += q.z; }
+    mx /= 3000; my /= 3000; mz /= 3000;
+    CHECK(std::abs(my - 0.5f) < 0.3f && std::abs(mx) < 0.3f && std::abs(mz) < 0.3f, "centre %.2f %.2f %.2f", mx, my, mz);
+}
+
 int main() {
     test_lattice_rest_density();
     test_grid_matches_brute_force();
@@ -1064,6 +1084,7 @@ int main() {
     test_small_container();
     test_power_law();
     test_pour_and_stirrer();
+    test_ghosts_and_well();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

@@ -81,3 +81,10 @@ struct FluidEmitBatch { std::uint32_t first = 0, count = 0, sequence = 0; float 
 FluidEmitBatch fluid_plan_emit(const FluidSPHConfig& config, float frame_dt, std::size_t fluid_count, FluidEmitState& state);
 // Position and velocity of the k-th particle of a batch (CSEmit repeats this).
 void fluid_emit_particle(const FluidSPHConfig& config, const FluidEmitBatch& batch, std::uint32_t k, FluidParticle& p);
+
+// ---- gravity well and hidden shapes (the HLSL repeats this math) --------------
+// Adds the well's acceleration for a fluid particle to (ax, ay, az).
+void fluid_well_accel(const FluidSPHConfig& config, const FluidParticle& p, float& ax, float& ay, float& az);
+// Moves a particle out of every hidden sphere and removes its inward speed relative to it.
+void fluid_ghost_push(const FluidSPHConfig& config, FluidParticle& p);
+int fluid_ghost_count(const FluidSPHConfig& config);  // highest sphere in use + 1

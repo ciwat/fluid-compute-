@@ -382,13 +382,16 @@ private:
                     particles_[u] = p;
                     continue;
                 }
-                p.vx += accel_[3 * k] * dt; p.vy += accel_[3 * k + 1] * dt; p.vz += accel_[3 * k + 2] * dt;
+                float ax = accel_[3 * k], ay = accel_[3 * k + 1], az = accel_[3 * k + 2];
+                fluid_well_accel(config_, p, ax, ay, az);
+                p.vx += ax * dt; p.vy += ay * dt; p.vz += az * dt;
                 const float speed = std::sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
                 if (speed > vmax) {
                     const float s = vmax / speed;
                     p.vx *= s; p.vy *= s; p.vz *= s;
                 }
                 p.px += p.vx * dt; p.py += p.vy * dt; p.pz += p.vz * dt;
+                fluid_ghost_push(config_, p);
                 if (config_.stir_radius > 0.0f) {  // push out of the rod and take on its speed along the normal
                     const float dx = p.px - config_.stir_x, dz = p.pz - config_.stir_z;
                     const float d2 = dx * dx + dz * dz, r = config_.stir_radius;

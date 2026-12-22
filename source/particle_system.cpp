@@ -230,6 +230,31 @@ void ParticleSystem::set_stirrer(float x, float z, float radius) {
     solver_->set_config(config);
 }
 
+void ParticleSystem::set_ghost(int index, const FluidVec3& at, float radius) {
+    if (index < 0 || index >= kFluidMaxGhosts || !std::isfinite(at.x + at.y + at.z + radius)) return;
+    auto config = solver_->config();
+    FluidGhost& g = config.ghosts[index];
+    FluidGhost& target = ghost_target_[index];
+    target = FluidGhost{at.x, at.y, at.z, std::clamp(radius, 0.0f, 3.0f)};
+    if (radius <= 0.0f) g = FluidGhost{};
+    else if (g.radius <= 0.0f) g = FluidGhost{at.x, at.y, at.z, 1.0e-3f};
+    solver_->set_config(config);
+}
+
+void ParticleSystem::clear_ghosts() {
+    auto config = solver_->config();
+    for (int i = 0; i < kFluidMaxGhosts; ++i) config.ghosts[i] = ghost_target_[i] = FluidGhost{};
+    solver_->set_config(config);
+}
+
+void ParticleSystem::set_well(const FluidVec3& at, float strength, float radius, float swirl) {
+    if (!std::isfinite(at.x + at.y + at.z + strength + radius + swirl)) return;
+    auto config = solver_->config();
+    config.well_x = at.x; config.well_y = at.y; config.well_z = at.z;
+    config.well_strength = strength; config.well_radius = radius; config.well_swirl = swirl;
+    solver_->set_config(config);
+}
+
 void ParticleSystem::set_pour(const FluidVec3& at, const FluidVec3& velocity, float radius) {
     if (!std::isfinite(at.x + at.y + at.z + velocity.x + velocity.y + velocity.z + radius)) return;
     auto config = solver_->config();
@@ -240,6 +265,22 @@ void ParticleSystem::set_pour(const FluidVec3& at, const FluidVec3& velocity, fl
 }
 
 void ParticleSystem::step(float dt) {
+    if (dt > 0.0f && fluid_ghost_count(solver_->config()) > 0) {
+        auto config = solver_->config();
+        const float frame = std::min(dt, kFluidMaxStepDt);
+        for (int i = 0; i < kFluidMaxGhosts; ++i) {
+            FluidGhost& g = config.ghosts[i];
+            const FluidGhost& t = ghost_target_[i];
+            if (g.radius <= 0.0f) continue;
+            float v[3] = {(t.x - g.x) / frame, (t.y - g.y) / frame, (t.z - g.z) / frame};
+            const float speed = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (speed > 8.0f) for (float& c : v) c *= 8.0f / speed;  // a jump of the target becomes a quick glide
+            g.vx = v[0]; g.vy = v[1]; g.vz = v[2];
+            g.x += v[0] * frame; g.y += v[1] * frame; g.z += v[2] * frame;
+            g.radius = std::min(t.radius, g.radius + 1.5f * frame);
+        }
+        solver_->set_config(config);
+    }
     if (solver_->config().stir_radius > 0.0f && dt > 0.0f) {  // the rod moves to its latest target over this frame
         auto config = solver_->config();
         config.stir_vx = (stir_target_x_ - config.stir_x) / dt;

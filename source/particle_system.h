@@ -63,6 +63,11 @@ public:
     // ---- tools ----
     // Vertical stirring rod at (x, z); its speed comes from how far it moved since the last step.
     void set_stirrer(float x, float z, float radius);
+    // Hidden sphere `index`: moves to `at` over the next step; a new or growing one inflates
+    // gently so it does not throw the fluid it appears in. radius <= 0 removes it at once.
+    void set_ghost(int index, const FluidVec3& at, float radius);
+    void clear_ghosts();
+    void set_well(const FluidVec3& at, float strength, float radius, float swirl);
     // Pour stream from `at` with `velocity`; radius 0 stops it.
     void set_pour(const FluidVec3& at, const FluidVec3& velocity, float radius);
 
@@ -119,6 +124,7 @@ private:
     float object_scale_ = 1.0f;
     float object_density_ = 1.0f;
     float stir_target_x_ = 0.0f, stir_target_z_ = 0.0f;
+    FluidGhost ghost_target_[kFluidMaxGhosts] = {};
     float grid_radius_ = 2.0f;
     std::uint32_t object_shapes_ = 0;  // objects deal round-robin into this many shape groups; 0 = all
     float grid_lo_ = 0.0f, grid_hi_ = 0.0f;

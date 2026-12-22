@@ -12,6 +12,7 @@
 
 typedef std::uint32_t uint;
 struct uint3 { uint x, y, z; };
+struct float4 { float x, y, z, w; };
 
 using std::abs;
 using std::floor;

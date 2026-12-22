@@ -21,6 +21,9 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
     out.visc_min = std::clamp(c.visc_min, 0.0f, 1000.0f);
     out.visc_max = std::clamp(c.visc_max, out.visc_min, 1000.0f);
     out.stir_radius = std::max(c.stir_radius, 0.0f);
+    for (auto& g : out.ghosts) g.radius = std::clamp(g.radius, 0.0f, 3.0f);
+    out.well_strength = std::clamp(c.well_strength, -100.0f, 100.0f);
+    out.well_radius = std::max(c.well_radius, 0.05f);
     out.emit_radius = std::clamp(c.emit_radius, 0.0f, 2.0f);
     if (!(c.bounds_min < c.bounds_max)) {
         out.bounds_min = previous.bounds_min;
@@ -240,4 +243,40 @@ void fluid_emit_particle(const FluidSPHConfig& config, const FluidEmitBatch& bat
     p.pz = std::clamp(config.emit_z + uz * c + wz * s + vz * along, lo, hi);
     p.vx = vx; p.vy = vy; p.vz = vz;
     p.density = 0.0f; p.pressure = 0.0f;
+}
+
+void fluid_well_accel(const FluidSPHConfig& c, const FluidParticle& p, float& ax, float& ay, float& az) {
+    if (c.well_strength == 0.0f && c.well_swirl == 0.0f) return;
+    const float rx = p.px - c.well_x, ry = p.py - c.well_y, rz = p.pz - c.well_z;
+    const float d = std::sqrt(rx * rx + ry * ry + rz * rz);
+    const float k = c.well_strength / std::max(d, c.well_radius);
+    ax -= k * rx; ay -= k * ry; az -= k * rz;
+    ay -= p.vy;  // mild drag, so the captured fluid settles instead of overshooting for ever
+    if (c.well_swirl != 0.0f) {  // relax toward turning at well_swirl rad/s about the vertical axis
+        ax += 2.0f * (c.well_swirl * rz - p.vx);
+        az += 2.0f * (-c.well_swirl * rx - p.vz);
+    } else {
+        ax -= p.vx; az -= p.vz;
+    }
+}
+
+void fluid_ghost_push(const FluidSPHConfig& c, FluidParticle& p) {
+    for (const FluidGhost& g : c.ghosts) {
+        if (!(g.radius > 0.0f)) continue;
+        const float dx = p.px - g.x, dy = p.py - g.y, dz = p.pz - g.z;
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= g.radius * g.radius) continue;
+        const float d = std::sqrt(d2);
+        const float nx = d > 1.0e-6f ? dx / d : 0.0f, ny = d > 1.0e-6f ? dy / d : 1.0f, nz = d > 1.0e-6f ? dz / d : 0.0f;
+        p.px = g.x + nx * g.radius; p.py = g.y + ny * g.radius; p.pz = g.z + nz * g.radius;
+        const float vn = (p.vx - g.vx) * nx + (p.vy - g.vy) * ny + (p.vz - g.vz) * nz;
+        if (vn < 0.0f) { p.vx -= vn * nx; p.vy -= vn * ny; p.vz -= vn * nz; }
+    }
+}
+
+int fluid_ghost_count(const FluidSPHConfig& c) {
+    int n = 0;
+    for (int i = 0; i < kFluidMaxGhosts; ++i)
+        if (c.ghosts[i].radius > 0.0f) n = i + 1;
+    return n;
 }

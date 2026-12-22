@@ -76,6 +76,10 @@ CBUFFER_BEGIN
     float gStirVz; float gEmitX; float gEmitY; float gEmitZ;
     float gEmitVx; float gEmitVy; float gEmitVz; float gEmitR;
     uint gEmitFirst; uint gEmitCount; uint gEmitSeq; float gEmitDt;
+    float gWellX; float gWellY; float gWellZ; float gWellStrength;
+    float gWellRadius; float gWellSwirl; uint gGhostCount; uint gPadGhost;
+    float4 gGhostPos[16];  // xyz, radius
+    float4 gGhostVel[16];
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -386,6 +390,19 @@ KERNEL(CSForce) {
         return;
     }
 
+    if (gWellStrength != 0.0f || gWellSwirl != 0.0f) {  // repeats fluid_well_accel()
+        float wx = pi.px - gWellX; float wy = pi.py - gWellY; float wz = pi.pz - gWellZ;
+        float wk = gWellStrength / max(sqrt(wx * wx + wy * wy + wz * wz), gWellRadius);
+        ax -= wk * wx; ay -= wk * wy; az -= wk * wz;
+        ay -= pi.vy;
+        if (gWellSwirl != 0.0f) {
+            ax += 2.0f * (gWellSwirl * wz - pi.vx);
+            az += 2.0f * (-gWellSwirl * wx - pi.vz);
+        } else {
+            ax -= pi.vx; az -= pi.vz;
+        }
+    }
+
     pi.vx += ax * gDt; pi.vy += ay * gDt; pi.vz += az * gDt;
     float speed = sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz);
     if (speed > gVmax) {
@@ -393,6 +410,21 @@ KERNEL(CSForce) {
         pi.vx *= s; pi.vy *= s; pi.vz *= s;
     }
     pi.px += pi.vx * gDt; pi.py += pi.vy * gDt; pi.pz += pi.vz * gDt;
+    for (uint h = 0u; h < gGhostCount; ++h) {  // repeats fluid_ghost_push()
+        float radius = gGhostPos[h].w;
+        if (radius > 0.0f) {
+            float hx = pi.px - gGhostPos[h].x; float hy = pi.py - gGhostPos[h].y; float hz = pi.pz - gGhostPos[h].z;
+            float h2 = hx * hx + hy * hy + hz * hz;
+            if (h2 < radius * radius) {
+                float hd = sqrt(h2);
+                float nx = 0.0f; float ny = 1.0f; float nz = 0.0f;
+                if (hd > 1.0e-6f) { nx = hx / hd; ny = hy / hd; nz = hz / hd; }
+                pi.px = gGhostPos[h].x + nx * radius; pi.py = gGhostPos[h].y + ny * radius; pi.pz = gGhostPos[h].z + nz * radius;
+                float vn = (pi.vx - gGhostVel[h].x) * nx + (pi.vy - gGhostVel[h].y) * ny + (pi.vz - gGhostVel[h].z) * nz;
+                if (vn < 0.0f) { pi.vx -= vn * nx; pi.vy -= vn * ny; pi.vz -= vn * nz; }
+            }
+        }
+    }
     if (gStirR > 0.0f) {
         float sx = pi.px - gStirX; float sz = pi.pz - gStirZ;
         float s2 = sx * sx + sz * sz;

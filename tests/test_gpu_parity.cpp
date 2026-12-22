@@ -317,6 +317,9 @@ static void test_new_forces() {
         FluidSPHConfig cfg; cfg.threads = 1; cfg.viscosity = 40.0f; cfg.flow_index = flow; cfg.max_substeps = 12;
         cfg.stir_radius = 0.2f; cfg.stir_x = 0.3f;
         cfg.emit_radius = 0.2f; cfg.emit_y = 1.8f; cfg.emit_vx = 2.0f;
+        cfg.ghosts[0] = {-0.3f, 0.6f, 0.1f, 0.3f, 0.5f, 0.0f, 0.0f, 0.0f};
+        cfg.ghosts[2] = {0.2f, 0.4f, -0.3f, 0.2f};
+        cfg.well_y = 1.0f; cfg.well_strength = 6.0f; cfg.well_swirl = 1.0f;
         const auto init = lattice(10, cfg.particle_spacing, 0.3f);
         auto cpu = make_cpu_fluid_solver(cfg);
         auto gpu = make_gpu(cfg);

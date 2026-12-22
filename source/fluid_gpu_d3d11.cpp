@@ -45,7 +45,7 @@ constexpr std::size_t kMaxParticles = 4000000;  // keeps every buffer under D3D1
 constexpr UINT kGroupSize = 64;                 // must match GROUP_SIZE in fluid_kernels.hlsl
 constexpr UINT kMaxGroups = 65535;
 
-// Must match the cbuffer in fluid_kernels.hlsl: twelve rows of four 32-bit values.
+// Must match the cbuffer in fluid_kernels.hlsl: fourteen rows and two 16-element arrays of four 32-bit values.
 struct FluidGpuParams {
     float h2, inv_h, h, mass;
     float poly6, spiky, visc, stiffness;
@@ -63,8 +63,12 @@ struct FluidGpuParams {
     float emit_vx, emit_vy, emit_vz, emit_r;
     std::uint32_t emit_first, emit_count, emit_seq;
     float emit_dt;
+    float well_x, well_y, well_z, well_strength;
+    float well_radius, well_swirl;
+    std::uint32_t ghost_count, pad_ghost;
+    float ghost_pos[kFluidMaxGhosts][4], ghost_vel[kFluidMaxGhosts][4];
 };
-static_assert(sizeof(FluidGpuParams) == 192, "cbuffer layout mismatch");
+static_assert(sizeof(FluidGpuParams) == 736, "cbuffer layout mismatch");
 static_assert(sizeof(FluidBodyState) == 64, "body state must be 16 words (gStats layout in fluid_kernels.hlsl)");
 constexpr std::size_t kStatsWords = 4;     // gStats words before the first body state
 constexpr std::size_t kBodyWords = 16;
@@ -230,6 +234,15 @@ public:
         p.emit_x = config_.emit_x; p.emit_y = config_.emit_y; p.emit_z = config_.emit_z;
         p.emit_vx = config_.emit_vx; p.emit_vy = config_.emit_vy; p.emit_vz = config_.emit_vz;
         p.emit_r = config_.emit_radius;
+        p.well_x = config_.well_x; p.well_y = config_.well_y; p.well_z = config_.well_z;
+        p.well_strength = config_.well_strength; p.well_radius = config_.well_radius; p.well_swirl = config_.well_swirl;
+        p.ghost_count = static_cast<std::uint32_t>(fluid_ghost_count(config_));
+        for (int i = 0; i < kFluidMaxGhosts; ++i) {
+            const FluidGhost& g = config_.ghosts[i];
+            const float pos[4] = {g.x, g.y, g.z, g.radius}, vel[4] = {g.vx, g.vy, g.vz, 0.0f};
+            std::memcpy(p.ghost_pos[i], pos, sizeof pos);
+            std::memcpy(p.ghost_vel[i], vel, sizeof vel);
+        }
         p.emit_first = batch.first; p.emit_count = batch.count; p.emit_seq = batch.sequence; p.emit_dt = batch.dt;
         ctx_->UpdateSubresource(cb_.Get(), 0, nullptr, &p, 0, 0);
 

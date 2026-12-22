@@ -41,6 +41,9 @@ struct FluidInstance {
     std::uint32_t flags;
 };
 
+constexpr int kFluidMaxGhosts = 16;
+struct FluidGhost { float x = 0, y = 0, z = 0, radius = 0, vx = 0, vy = 0, vz = 0, pad = 0; };
+
 struct FluidSPHConfig {
     float support_radius = 0.25f;     // kernel support h
     float rest_density = 1000.0f;
@@ -71,6 +74,14 @@ struct FluidSPHConfig {
 
     // Stirring rod: a vertical cylinder of radius stir_radius (0 = off) that pushes fluid aside.
     float stir_x = 0.0f, stir_z = 0.0f, stir_radius = 0.0f, stir_vx = 0.0f, stir_vz = 0.0f;
+
+    // Hidden shapes: spheres that are not drawn but push fluid aside (radius 0 = off). Rigid bodies
+    // pass through them.
+    FluidGhost ghosts[kFluidMaxGhosts];
+
+    // Gravity well: an extra pull of well_strength (m/s^2) toward a point, falling to zero within
+    // well_radius of it. well_swirl (rad/s) turns the captured fluid about the vertical axis.
+    float well_x = 0.0f, well_y = 0.0f, well_z = 0.0f, well_strength = 0.0f, well_radius = 1.0f, well_swirl = 0.0f;
 
     // Pour stream (emit_radius 0 = off). The particle count is fixed, so the stream takes fluid
     // particles from the pool in index order and relaunches them at the nozzle.

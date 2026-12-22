@@ -165,6 +165,14 @@ private:
         gViscCap = fluid_viscosity_cap(cfg_, dt);
         gFlowIndex = cfg_.flow_index; gShearRef = cfg_.shear_ref; gViscMin = cfg_.visc_min; gViscMax = cfg_.visc_max;
         gStirX = cfg_.stir_x; gStirZ = cfg_.stir_z; gStirR = cfg_.stir_radius; gStirVx = cfg_.stir_vx; gStirVz = cfg_.stir_vz;
+        gWellX = cfg_.well_x; gWellY = cfg_.well_y; gWellZ = cfg_.well_z;
+        gWellStrength = cfg_.well_strength; gWellRadius = cfg_.well_radius; gWellSwirl = cfg_.well_swirl;
+        gGhostCount = static_cast<uint>(fluid_ghost_count(cfg_));
+        for (int i = 0; i < kFluidMaxGhosts; ++i) {
+            const FluidGhost& g = cfg_.ghosts[i];
+            gGhostPos[i] = {g.x, g.y, g.z, g.radius};
+            gGhostVel[i] = {g.vx, g.vy, g.vz, 0.0f};
+        }
         gEmitX = cfg_.emit_x; gEmitY = cfg_.emit_y; gEmitZ = cfg_.emit_z;
         gEmitVx = cfg_.emit_vx; gEmitVy = cfg_.emit_vy; gEmitVz = cfg_.emit_vz; gEmitR = cfg_.emit_radius;
     }
@@ -552,6 +560,9 @@ static void test_new_forces_emulated() {
         FluidSPHConfig cfg; cfg.threads = 1; cfg.viscosity = 40.0f; cfg.flow_index = flow; cfg.max_substeps = 12;
         cfg.stir_radius = 0.2f; cfg.stir_x = 0.3f;
         cfg.emit_radius = 0.2f; cfg.emit_y = 1.8f; cfg.emit_vx = 2.0f;
+        cfg.ghosts[0] = {-0.3f, 0.6f, 0.1f, 0.3f, 0.5f, 0.0f, 0.0f, 0.0f};
+        cfg.ghosts[2] = {0.2f, 0.4f, -0.3f, 0.2f};
+        cfg.well_y = 1.0f; cfg.well_strength = 6.0f; cfg.well_swirl = 1.0f;
         const auto init = lattice(10, cfg.particle_spacing, 0.3f);
         auto cpu = make_cpu_fluid_solver(cfg);
         cpu->set_particles(init);

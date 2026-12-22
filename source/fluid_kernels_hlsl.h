@@ -79,6 +79,10 @@ CBUFFER_BEGIN
     float gStirVz; float gEmitX; float gEmitY; float gEmitZ;
     float gEmitVx; float gEmitVy; float gEmitVz; float gEmitR;
     uint gEmitFirst; uint gEmitCount; uint gEmitSeq; float gEmitDt;
+    float gWellX; float gWellY; float gWellZ; float gWellStrength;
+    float gWellRadius; float gWellSwirl; uint gGhostCount; uint gPadGhost;
+    float4 gGhostPos[16];  // xyz, radius
+    float4 gGhostVel[16];
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -126,12 +130,12 @@ KERNEL(CSEmit) {
     uint i = (gEmitFirst + k) % gFluidCount;
     float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
     float inv = 1.0f / max(sqrt(vx * vx + vy * vy + vz * vz), 1.0e-6f);
-    float dx = vx * inv; float dy = vy * inv; float dz = vz * inv;
+)HLSL"
+    R"HLSL(    float dx = vx * inv; float dy = vy * inv; float dz = vz * inv;
     float ux = 0.0f; float uy = dz; float uz = -dy;
     if (abs(dy) < 0.9f) { ux = -dz; uy = 0.0f; uz = dx; }
     float ui = 1.0f / sqrt(ux * ux + uy * uy + uz * uz);
-)HLSL"
-    R"HLSL(    ux *= ui; uy *= ui; uz *= ui;
+    ux *= ui; uy *= ui; uz *= ui;
     float wx = dy * uz - dz * uy; float wy = dz * ux - dx * uz; float wz = dx * uy - dy * ux;
     float t = ((float)k + 0.5f) / (float)gEmitCount;
     float radius = gEmitR * sqrt(t);
@@ -266,14 +270,14 @@ KERNEL(CSDensity) {
                                 float gx = grad * rx; float gy = grad * ry; float gz = grad * rz;
                                 float dvx = pj.vx - pi.vx; float dvy = pj.vy - pi.vy; float dvz = pj.vz - pi.vz;
                                 g00 += dvx * gx; g01 += dvx * gy; g02 += dvx * gz;
-                                g10 += dvy * gx; g11 += dvy * gy; g12 += dvy * gz;
+)HLSL"
+    R"HLSL(                                g10 += dvy * gx; g11 += dvy * gy; g12 += dvy * gz;
                                 g20 += dvz * gx; g21 += dvz * gy; g22 += dvz * gz;
                             }
                             j = gNext[j];
                         }
                     }
-)HLSL"
-    R"HLSL(                }
+                }
             }
         }
         float xy = g01 + g10; float xz = g02 + g20; float yz = g12 + g21;
@@ -391,6 +395,20 @@ KERNEL(CSForce) {
         return;
     }
 
+    if (gWellStrength != 0.0f || gWellSwirl != 0.0f) {  // repeats fluid_well_accel()
+        float wx = pi.px - gWellX; float wy = pi.py - gWellY; float wz = pi.pz - gWellZ;
+)HLSL"
+    R"HLSL(        float wk = gWellStrength / max(sqrt(wx * wx + wy * wy + wz * wz), gWellRadius);
+        ax -= wk * wx; ay -= wk * wy; az -= wk * wz;
+        ay -= pi.vy;
+        if (gWellSwirl != 0.0f) {
+            ax += 2.0f * (gWellSwirl * wz - pi.vx);
+            az += 2.0f * (-gWellSwirl * wx - pi.vz);
+        } else {
+            ax -= pi.vx; az -= pi.vz;
+        }
+    }
+
     pi.vx += ax * gDt; pi.vy += ay * gDt; pi.vz += az * gDt;
     float speed = sqrt(pi.vx * pi.vx + pi.vy * pi.vy + pi.vz * pi.vz);
     if (speed > gVmax) {
@@ -398,13 +416,27 @@ KERNEL(CSForce) {
         pi.vx *= s; pi.vy *= s; pi.vz *= s;
     }
     pi.px += pi.vx * gDt; pi.py += pi.vy * gDt; pi.pz += pi.vz * gDt;
+    for (uint h = 0u; h < gGhostCount; ++h) {  // repeats fluid_ghost_push()
+        float radius = gGhostPos[h].w;
+        if (radius > 0.0f) {
+            float hx = pi.px - gGhostPos[h].x; float hy = pi.py - gGhostPos[h].y; float hz = pi.pz - gGhostPos[h].z;
+            float h2 = hx * hx + hy * hy + hz * hz;
+            if (h2 < radius * radius) {
+                float hd = sqrt(h2);
+                float nx = 0.0f; float ny = 1.0f; float nz = 0.0f;
+                if (hd > 1.0e-6f) { nx = hx / hd; ny = hy / hd; nz = hz / hd; }
+                pi.px = gGhostPos[h].x + nx * radius; pi.py = gGhostPos[h].y + ny * radius; pi.pz = gGhostPos[h].z + nz * radius;
+                float vn = (pi.vx - gGhostVel[h].x) * nx + (pi.vy - gGhostVel[h].y) * ny + (pi.vz - gGhostVel[h].z) * nz;
+                if (vn < 0.0f) { pi.vx -= vn * nx; pi.vy -= vn * ny; pi.vz -= vn * nz; }
+            }
+        }
+    }
     if (gStirR > 0.0f) {
         float sx = pi.px - gStirX; float sz = pi.pz - gStirZ;
         float s2 = sx * sx + sz * sz;
         if (s2 < gStirR * gStirR) {
             float sd = sqrt(s2);
-)HLSL"
-    R"HLSL(            float nx = 1.0f; float nz = 0.0f;
+            float nx = 1.0f; float nz = 0.0f;
             if (sd > 1.0e-6f) { nx = sx / sd; nz = sz / sd; }
             pi.px = gStirX + nx * gStirR; pi.pz = gStirZ + nz * gStirR;
             float vn = (pi.vx - gStirVx) * nx + (pi.vz - gStirVz) * nz;
@@ -483,7 +515,8 @@ KERNEL(CSBodyIntegrate) {
         float lx = gBodyData[4u * (base + k) + 0u];
         float ly = gBodyData[4u * (base + k) + 1u];
         float lz = gBodyData[4u * (base + k) + 2u];
-        float rx = r00 * lx + r01 * ly + r02 * lz;
+)HLSL"
+    R"HLSL(        float rx = r00 * lx + r01 * ly + r02 * lz;
         float ry = r10 * lx + r11 * ly + r12 * lz;
         float rz = r20 * lx + r21 * ly + r22 * lz;
         Particle sp = gA[first + k];
@@ -517,8 +550,7 @@ KERNEL(CSBodyIntegrate) {
     j0 = gBodyData[cst + 9u] * u0 + gBodyData[cst + 10u] * u1 + gBodyData[cst + 11u] * u2;
     j1 = gBodyData[cst + 12u] * u0 + gBodyData[cst + 13u] * u1 + gBodyData[cst + 14u] * u2;
     j2 = gBodyData[cst + 15u] * u0 + gBodyData[cst + 16u] * u1 + gBodyData[cst + 17u] * u2;
-)HLSL"
-    R"HLSL(    wx += (r00 * j0 + r01 * j1 + r02 * j2) * gDt;
+    wx += (r00 * j0 + r01 * j1 + r02 * j2) * gDt;
     wy += (r10 * j0 + r11 * j1 + r12 * j2) * gDt;
     wz += (r20 * j0 + r21 * j1 + r22 * j2) * gDt;
     float wlen = sqrt(wx * wx + wy * wy + wz * wz);
@@ -588,7 +620,8 @@ KERNEL(CSBodySamples) {
     uint w = 4u + 16u * (uint)gBodyData[4u * k + 3u];
     float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]);
     float qz = asfloat(gStats[w + 8u]); float qw = asfloat(gStats[w + 9u]);
-    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
+)HLSL"
+    R"HLSL(    float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
     float rx = (1.0f - 2.0f * (qy * qy + qz * qz)) * lx + 2.0f * (qx * qy - qz * qw) * ly + 2.0f * (qx * qz + qy * qw) * lz;
     float ry = 2.0f * (qx * qy + qz * qw) * lx + (1.0f - 2.0f * (qx * qx + qz * qz)) * ly + 2.0f * (qy * qz - qx * qw) * lz;
     float rz = 2.0f * (qx * qz - qy * qw) * lx + 2.0f * (qy * qz + qx * qw) * ly + (1.0f - 2.0f * (qx * qx + qy * qy)) * lz;

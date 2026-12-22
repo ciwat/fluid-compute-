@@ -493,6 +493,44 @@ static void fluid_compute_pour(t_fluid_compute* x, t_symbol*, long argc, t_atom*
     x->system->set_pour({v[0], v[1], v[2]}, {v[3], v[4], v[5]}, v[6]);
 }
 
+// Reads argc numbers into v; false if the count differs or any is a symbol.
+static bool fluid_compute_numbers(long argc, t_atom* argv, float* v, long count) {
+    if (argc != count) return false;
+    for (long i = 0; i < count; ++i) {
+        if (atom_gettype(argv + i) == A_SYM) return false;
+        v[i] = static_cast<float>(atom_getfloat(argv + i));
+    }
+    return true;
+}
+
+// ghost INDEX X Y Z RADIUS  |  ghost INDEX off  |  ghost off
+static void fluid_compute_ghost(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    const t_symbol* off = gensym("off");
+    float v[5];
+    if (argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == off) {
+        x->system->clear_ghosts();
+    } else if (argc == 2 && atom_gettype(argv) != A_SYM && atom_gettype(argv + 1) == A_SYM && atom_getsym(argv + 1) == off) {
+        x->system->set_ghost(static_cast<int>(atom_getlong(argv)), {0, 0, 0}, 0.0f);
+    } else if (fluid_compute_numbers(argc, argv, v, 5) && v[0] >= 0 && v[0] < kFluidMaxGhosts) {
+        x->system->set_ghost(static_cast<int>(v[0]), {v[1], v[2], v[3]}, v[4]);
+    } else {
+        object_error((t_object*)x, "fluid.compute: ghost INDEX(0-15) X Y Z RADIUS, ghost INDEX off, or ghost off");
+    }
+}
+
+// well X Y Z STRENGTH RADIUS [SWIRL]  |  well off
+static void fluid_compute_well(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    float v[6] = {0, 0, 0, 0, 1, 0};
+    if (!(argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == gensym("off")) &&
+        !fluid_compute_numbers(argc, argv, v, argc == 5 ? 5 : 6)) {
+        object_error((t_object*)x, "fluid.compute: well X Y Z STRENGTH RADIUS [SWIRL]  or  well off");
+        return;
+    }
+    x->system->set_well({v[0], v[1], v[2]}, v[3], v[4], v[5]);
+}
+
 static void fluid_compute_info(t_fluid_compute* x) {
     if (!x || !x->system) return;
     const FluidStepStats& st = x->system->stats();
@@ -628,6 +666,8 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_info, "info", 0);
     fluid_compute_add(c, (method)fluid_compute_stirrer, "stirrer", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_pour, "pour", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_ghost, "ghost", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_well, "well", A_GIMME, 0);
     class_register(CLASS_BOX, c);
     fluid_compute_class = c;
 }
