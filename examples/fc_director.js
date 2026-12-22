@@ -12,6 +12,7 @@
 //   dance size speed height   hidden sphere on a figure-eight   |  dance off
 //   hand u v (0..127, XY pad) / lift w (0..127 height)          |  hand off
 //   room h   half width of the container the hand moves in (default 2)
+//   aspect a screen width / height; narrow screens move the camera back so the box still fits
 //   level v                   isosurface threshold
 //   breathe lo hi seconds     sweep that threshold              |  breathe off
 //   rock degrees period_seconds              |  rock off
@@ -25,6 +26,7 @@ var speed = 15, radius = 9, height = 1, leg = 4;
 var target = [0, -1, 0];
 var rod = null, rocking = null, dancer = null, breath = null;
 var BALL = 0.5, HAND = 1, handheight = -1.3, handat = null, roomhalf = 2;   // the hand has its own ghost
+var back = 1;                                                  // how far back a narrow screen puts the camera
 var glidetime = 0, from = null, blend = 1, blendtime = 1, shaking = 0;
 // path keyframes: camera positions on a closed Catmull-Rom loop
 var keys = [[0, 0, 9], [6.5, 2, 6], [5, 5, 3], [0, 7, 5], [-6, 2.5, 5.5], [-4, -0.5, 7.5]];
@@ -106,6 +108,8 @@ function lens(degrees) {
 }
 
 function shake(amount) { shaking = amount > 0 ? amount : 0; send_camera(); }
+
+function aspect(a) { if (a > 0) { back = Math.max(1, 0.75 / a); send_camera(); } }
 
 function aim(x, y, z) { target = [x, y, z]; send_camera(); }
 
@@ -206,6 +210,7 @@ function send_camera() {
         p = [p[0] + 0.02 * shaking * j[0], p[1] + 0.02 * shaking * j[1], p[2] + 0.02 * shaking * j[2]];
         look = [look[0] + 0.015 * shaking * j[2], look[1] + 0.015 * shaking * j[0], look[2]];
     }
+    if (back > 1) p = [look[0] + (p[0] - look[0]) * back, look[1] + (p[1] - look[1]) * back, look[2] + (p[2] - look[2]) * back];
     var b = basis(p, look);
     outlet(1, "param", "camright", b.right[0], b.right[1], b.right[2]);
     outlet(1, "param", "camup", b.up[0], b.up[1], b.up[2]);

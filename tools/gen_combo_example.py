@@ -33,6 +33,7 @@ wire("dir", 1, "shade", 0); wire("dir", 2, "fc", 0); wire("dir", 4, "iso", 0)   
 ROD = "@shape cylinder @dim 24 4 @automatic 0 @rotatexyz 0. 0. 90. @scale 1.6 0.25 0.25 @enable 0"
 obj("rod", f"jit.gl.gridshape multi_world {ROD} @lighting_enable 1 @color 0.8 0.8 0.85 1.", 1420, 600, 560, 1, 2)
 wire("dir", 3, "rod", 0)
+wire("scr", 5, "dir", 0)   # narrow screens pull the camera back
 msg("rodup", "rotatexyz 0. 0. 0.", 1420, 630, 130); wire("rodup", 0, "rod", 0)
 com("c-rodup", "click if the rod lies flat", 1560, 632, 180)
 

@@ -278,9 +278,17 @@ for k in range(10):
 obj("rpose", "route pose", 20, 3000, 70, 2, 2); obj("ppose", "prepend pose", 20, 3030, 90)
 wire("fc", 5, "rpose", 0); wire("rpose", 0, "ppose", 0); wire("ppose", 0, "js", 0)
 
+# --- panel: screen shape (boxes come from fluid_multi) ------------------------------------------------
+label("h-scr", "SCREEN", 10, 680, 60); show("scrM", 72, 678, 200)
+for i, (key, text, x, w) in enumerate((("wide", "custom w", 290, 62), ("high", "h", 424, 16), ("preview", "window max h", 514, 90),
+                                       ("detail", "detail", 678, 44))):
+    label(f"h-scr{key}", text, x, 680, w); show(f"scr{key}", x + w + 4, 678, 52)
+show("scrF", 790, 680, 18, 18); label("h-scrF", "fullscreen", 812, 680, 70)
+show("scrS", 900, 680, 300, 20)
+
 panel = m.patch["patcher"]
 panel["openinpresentation"] = 1
-panel["rect"] = [40.0, 60.0, 1380.0, 690.0]
+panel["rect"] = [40.0, 60.0, 1380.0, 730.0]
 
 if __name__ == "__main__":
     out = pathlib.Path(__file__).resolve().parent.parent / "examples" / "fluid_builder.maxpat"

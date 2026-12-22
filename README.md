@@ -354,3 +354,11 @@ render until it condenses.
   drawn on the model. One texture per model. `flip texture` turns it over if it lands upside down.
 - The hand is sent every frame on its own ghost (index 1), so restarts, agitator changes and timeline
   events no longer switch it off. It stays on until `hand off`, and its pad covers the container.
+
+## Screen shape (fluid_multi, fluid_combo, fluid_builder)
+
+The `SCREEN` menu sets `jit.world` and the liquid surface buffers together: widescreen, 1080 x 1920 and
+4:5 portrait, square, 4:3, 16:10, monitor and ultrawide, `custom`, or `follow window` (drag the window and
+the buffers follow). The output keeps its full size while the window is scaled to `window max h`.
+`liquid detail` trades sharpness for speed. In fluid_combo and fluid_builder the camera moves back on
+narrow screens so the container stays in frame. Needs `fc_screen.js` beside the patch.

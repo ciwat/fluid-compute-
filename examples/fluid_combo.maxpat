@@ -5277,6 +5277,446 @@
       },
       {
         "box": {
+          "id": "c-scr",
+          "maxclass": "comment",
+          "patching_rect": [
+            1700.0,
+            20.0,
+            420.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "SCREEN: output size for jit.world and the liquid surface buffers"
+        }
+      },
+      {
+        "box": {
+          "id": "scrM",
+          "maxclass": "umenu",
+          "patching_rect": [
+            1700.0,
+            46.0,
+            190.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 3,
+          "outlettype": [
+            "int",
+            "",
+            ""
+          ],
+          "parameter_enable": 0,
+          "items": [
+            "1280",
+            "x",
+            "720",
+            "widescreen",
+            ",",
+            "1920",
+            "x",
+            "1080",
+            "widescreen",
+            ",",
+            "1080",
+            "x",
+            "1920",
+            "portrait",
+            ",",
+            "1080",
+            "x",
+            "1350",
+            "portrait",
+            "4:5",
+            ",",
+            "1080",
+            "x",
+            "1080",
+            "square",
+            ",",
+            "1440",
+            "x",
+            "1080",
+            "4:3",
+            ",",
+            "1920",
+            "x",
+            "1200",
+            "16:10",
+            ",",
+            "2560",
+            "x",
+            "1440",
+            "monitor",
+            ",",
+            "3440",
+            "x",
+            "1440",
+            "ultrawide",
+            ",",
+            "custom",
+            ",",
+            "follow",
+            "window"
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "scrP",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1900.0,
+            46.0,
+            90.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend preset"
+        }
+      },
+      {
+        "box": {
+          "id": "scr",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1700.0,
+            210.0,
+            420.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 7,
+          "outlettype": [
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            ""
+          ],
+          "text": "js fc_screen.js"
+        }
+      },
+      {
+        "box": {
+          "id": "c-scr0",
+          "maxclass": "comment",
+          "patching_rect": [
+            1700.0,
+            78.0,
+            100.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "custom w"
+        }
+      },
+      {
+        "box": {
+          "id": "scrwide",
+          "maxclass": "flonum",
+          "patching_rect": [
+            1805.0,
+            78.0,
+            60.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "bang"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "scrpwide",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1900.0,
+            78.0,
+            100.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend wide"
+        }
+      },
+      {
+        "box": {
+          "id": "c-scr1",
+          "maxclass": "comment",
+          "patching_rect": [
+            1700.0,
+            106.0,
+            100.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "custom h"
+        }
+      },
+      {
+        "box": {
+          "id": "scrhigh",
+          "maxclass": "flonum",
+          "patching_rect": [
+            1805.0,
+            106.0,
+            60.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "bang"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "scrphigh",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1900.0,
+            106.0,
+            100.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend high"
+        }
+      },
+      {
+        "box": {
+          "id": "c-scr2",
+          "maxclass": "comment",
+          "patching_rect": [
+            1700.0,
+            134.0,
+            100.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "window max h"
+        }
+      },
+      {
+        "box": {
+          "id": "scrpreview",
+          "maxclass": "flonum",
+          "patching_rect": [
+            1805.0,
+            134.0,
+            60.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "bang"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "scrppreview",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1900.0,
+            134.0,
+            100.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend preview"
+        }
+      },
+      {
+        "box": {
+          "id": "c-scr3",
+          "maxclass": "comment",
+          "patching_rect": [
+            1700.0,
+            162.0,
+            100.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "liquid detail"
+        }
+      },
+      {
+        "box": {
+          "id": "scrdetail",
+          "maxclass": "flonum",
+          "patching_rect": [
+            1805.0,
+            162.0,
+            60.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "bang"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "scrpdetail",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1900.0,
+            162.0,
+            100.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend detail"
+        }
+      },
+      {
+        "box": {
+          "id": "scrF",
+          "maxclass": "toggle",
+          "patching_rect": [
+            1805.0,
+            190.0,
+            16.0,
+            16.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            "int"
+          ],
+          "parameter_enable": 0
+        }
+      },
+      {
+        "box": {
+          "id": "c-scrF",
+          "maxclass": "comment",
+          "patching_rect": [
+            1700.0,
+            188.0,
+            100.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "fullscreen"
+        }
+      },
+      {
+        "box": {
+          "id": "scrpF",
+          "maxclass": "newobj",
+          "patching_rect": [
+            1900.0,
+            188.0,
+            90.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend full"
+        }
+      },
+      {
+        "box": {
+          "id": "scrS",
+          "maxclass": "comment",
+          "patching_rect": [
+            1700.0,
+            240.0,
+            300.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "1280 x 720, liquid at 640 x 360"
+        }
+      },
+      {
+        "box": {
+          "id": "scrR",
+          "maxclass": "newobj",
+          "patching_rect": [
+            2130.0,
+            210.0,
+            70.0,
+            22.0
+          ],
+          "numinlets": 2,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "route size"
+        }
+      },
+      {
+        "box": {
+          "id": "scrW",
+          "maxclass": "newobj",
+          "patching_rect": [
+            2130.0,
+            240.0,
+            100.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend winsize"
+        }
+      },
+      {
+        "box": {
           "id": "tbb",
           "maxclass": "newobj",
           "patching_rect": [
@@ -12110,6 +12550,426 @@
       {
         "patchline": {
           "source": [
+            "scrM",
+            0
+          ],
+          "destination": [
+            "scrP",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrP",
+            0
+          ],
+          "destination": [
+            "scr",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrwide",
+            0
+          ],
+          "destination": [
+            "scrpwide",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrpwide",
+            0
+          ],
+          "destination": [
+            "scr",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrhigh",
+            0
+          ],
+          "destination": [
+            "scrphigh",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrphigh",
+            0
+          ],
+          "destination": [
+            "scr",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrpreview",
+            0
+          ],
+          "destination": [
+            "scrppreview",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrppreview",
+            0
+          ],
+          "destination": [
+            "scr",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrdetail",
+            0
+          ],
+          "destination": [
+            "scrpdetail",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrpdetail",
+            0
+          ],
+          "destination": [
+            "scr",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrF",
+            0
+          ],
+          "destination": [
+            "scrpF",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrpF",
+            0
+          ],
+          "destination": [
+            "scr",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "world",
+            2
+          ],
+          "destination": [
+            "scrR",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrR",
+            0
+          ],
+          "destination": [
+            "scrW",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scrW",
+            0
+          ],
+          "destination": [
+            "scr",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            0
+          ],
+          "destination": [
+            "world",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "nodeD0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "bh0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "bv0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            4
+          ],
+          "destination": [
+            "shP0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            4
+          ],
+          "destination": [
+            "shT0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "nodeD1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "bh1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "bv1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            4
+          ],
+          "destination": [
+            "shP1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            4
+          ],
+          "destination": [
+            "shT1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "nodeD2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "bh2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "bv2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            4
+          ],
+          "destination": [
+            "shP2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            4
+          ],
+          "destination": [
+            "shT2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            1
+          ],
+          "destination": [
+            "shade",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            2
+          ],
+          "destination": [
+            "nodeT",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            3
+          ],
+          "destination": [
+            "shade",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            6
+          ],
+          "destination": [
+            "scrS",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
             "qm",
             0
           ],
@@ -12247,6 +13107,18 @@
           ],
           "destination": [
             "rod",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "scr",
+            5
+          ],
+          "destination": [
+            "dir",
             0
           ]
         }

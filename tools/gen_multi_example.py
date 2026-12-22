@@ -294,6 +294,39 @@ msg("duck", "read duck.dae", 1210, 895, 100)
 wire("lb", 0, "lbt", 0); wire("lbt", 2, "duck", 0); wire("duck", 0, "d0", 0)
 wire("lbt", 1, "um0", 0); wire("lbt", 0, "s0", 0)
 
+# --- screen shape: jit.world and the liquid buffers together (fc_screen.js) --------------------------
+SX, SY = 1700, 20
+com("c-scr", "SCREEN: output size for jit.world and the liquid surface buffers", SX, SY, 420)
+box("scrM", "umenu", None, [SX, SY + 26, 190, 22], 1, 3, ["int", "", ""], parameter_enable=0,
+    items="1280 x 720 widescreen , 1920 x 1080 widescreen , 1080 x 1920 portrait , 1080 x 1350 portrait 4:5 , "
+          "1080 x 1080 square , 1440 x 1080 4:3 , 1920 x 1200 16:10 , 2560 x 1440 monitor , 3440 x 1440 ultrawide , "
+          "custom , follow window".split(" "))
+obj("scrP", "prepend preset", SX + 200, SY + 26, 90)
+obj("scr", "js fc_screen.js", SX, SY + 190, 420, 1, 7)
+wire("scrM", 0, "scrP", 0); wire("scrP", 0, "scr", 0)
+for i, (key, text, val) in enumerate((("wide", "custom w", "1080"), ("high", "custom h", "1920"),
+                                     ("preview", "window max h", "900"), ("detail", "liquid detail", "1."))):
+    y = SY + 58 + 28 * i
+    com(f"c-scr{i}", text, SX, y, 100)
+    box(f"scr{key}", "flonum", None, [SX + 105, y, 60, 22], 1, 2, ["", "bang"], parameter_enable=0)
+    obj(f"scrp{key}", f"prepend {key}", SX + 200, y, 100)
+    wire(f"scr{key}", 0, f"scrp{key}", 0); wire(f"scrp{key}", 0, "scr", 0)
+box("scrF", "toggle", None, [SX + 105, SY + 170, 16, 16], 1, 1, ["int"], parameter_enable=0)
+com("c-scrF", "fullscreen", SX, SY + 168, 100)
+obj("scrpF", "prepend full", SX + 200, SY + 168, 90)
+wire("scrF", 0, "scrpF", 0); wire("scrpF", 0, "scr", 0)
+com("scrS", "1280 x 720, liquid at 640 x 360", SX, SY + 220, 300)
+obj("scrR", "route size", SX + 430, SY + 190, 70, 2, 2)
+obj("scrW", "prepend winsize", SX + 430, SY + 220, 100)
+wire("world", 2, "scrR", 0); wire("scrR", 0, "scrW", 0); wire("scrW", 0, "scr", 0)
+wire("scr", 0, "world", 0)
+for k in range(3):
+    for t in (f"nodeD{k}", f"bh{k}", f"bv{k}"):
+        wire("scr", 1, t, 0)
+    wire("scr", 4, f"shP{k}", 0); wire("scr", 4, f"shT{k}", 0)
+wire("scr", 1, "shade", 0); wire("scr", 2, "nodeT", 0); wire("scr", 3, "shade", 0)
+wire("scr", 6, "scrS", 0)
+
 # shaders for the surfaces
 shaders = pathlib.Path(__file__).resolve().parent.parent / "examples" / "shaders"
 thick = (shaders / "fc_thick_points.jxs").read_text()
