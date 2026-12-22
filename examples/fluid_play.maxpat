@@ -650,8 +650,11 @@
      ],
      "items": [
       "shaded",
+      ",",
       "depth",
+      ",",
       "normals",
+      ",",
       "thickness"
      ],
      "parameter_enable": 0
@@ -694,7 +697,9 @@
      ],
      "items": [
       "particles",
+      ",",
       "objects",
+      ",",
       "combined"
      ],
      "parameter_enable": 0
@@ -1741,13 +1746,231 @@
    },
    {
     "box": {
-     "id": "c-iso",
+     "id": "c-chk",
      "maxclass": "comment",
      "numinlets": 1,
      "numoutlets": 0,
      "patching_rect": [
       20,
       1173,
+      900,
+      20
+     ],
+     "outlettype": [],
+     "text": "Check the models: [models only] hides the fluid and enlarges them. The buttons to the right set how many particles are drawn as the model; the rest are fluid."
+    }
+   },
+   {
+    "box": {
+     "id": "only",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      20,
+      1198,
+      90,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "models only"
+    }
+   },
+   {
+    "box": {
+     "id": "back",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      120,
+      1198,
+      80,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "fluid back"
+    }
+   },
+   {
+    "box": {
+     "id": "onlyT",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "patching_rect": [
+      20,
+      1228,
+      60,
+      22
+     ],
+     "outlettype": [
+      "bang",
+      "bang",
+      "bang"
+     ],
+     "text": "t b b b"
+    }
+   },
+   {
+    "box": {
+     "id": "backT",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "patching_rect": [
+      120,
+      1228,
+      60,
+      22
+     ],
+     "outlettype": [
+      "bang",
+      "bang",
+      "bang"
+     ],
+     "text": "t b b b"
+    }
+   },
+   {
+    "box": {
+     "id": "big",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      210,
+      1228,
+      150,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "param object_scale 0.5"
+    }
+   },
+   {
+    "box": {
+     "id": "small",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      370,
+      1228,
+      160,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "param object_scale 0.18"
+    }
+   },
+   {
+    "box": {
+     "id": "off0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      540,
+      1228,
+      24,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "0"
+    }
+   },
+   {
+    "box": {
+     "id": "on1",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      570,
+      1228,
+      24,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "1"
+    }
+   },
+   {
+    "box": {
+     "id": "cnt0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      240,
+      1198,
+      240,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "objects 40, param object_scale 0.18"
+    }
+   },
+   {
+    "box": {
+     "id": "cnt1",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      490,
+      1198,
+      240,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "objects 400, param object_scale 0.12"
+    }
+   },
+   {
+    "box": {
+     "id": "cnt2",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "patching_rect": [
+      740,
+      1198,
+      240,
+      22
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "objects 2000, param object_scale 0.08"
+    }
+   },
+   {
+    "box": {
+     "id": "c-iso",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      20,
+      1268,
       1100,
       20
      ],
@@ -1763,7 +1986,7 @@
      "numoutlets": 2,
      "patching_rect": [
       20,
-      1198,
+      1293,
       640,
       22
      ],
@@ -1782,7 +2005,7 @@
      "numoutlets": 1,
      "patching_rect": [
       20,
-      1226,
+      1321,
       24,
       24
      ],
@@ -1800,7 +2023,7 @@
      "numoutlets": 1,
      "patching_rect": [
       50,
-      1226,
+      1321,
       100,
       22
      ],
@@ -1818,7 +2041,7 @@
      "numoutlets": 0,
      "patching_rect": [
       155,
-      1226,
+      1321,
       80,
       20
      ],
@@ -1834,7 +2057,7 @@
      "numoutlets": 1,
      "patching_rect": [
       240,
-      1226,
+      1321,
       24,
       24
      ],
@@ -1852,7 +2075,7 @@
      "numoutlets": 1,
      "patching_rect": [
       270,
-      1226,
+      1321,
       100,
       22
      ],
@@ -1870,7 +2093,7 @@
      "numoutlets": 0,
      "patching_rect": [
       375,
-      1226,
+      1321,
       70,
       20
      ],
@@ -1886,7 +2109,7 @@
      "numoutlets": 2,
      "patching_rect": [
       460,
-      1226,
+      1321,
       50,
       22
      ],
@@ -1906,7 +2129,7 @@
      "numoutlets": 1,
      "patching_rect": [
       515,
-      1226,
+      1321,
       160,
       22
      ],
@@ -1924,7 +2147,7 @@
      "numoutlets": 1,
      "patching_rect": [
       690,
-      1226,
+      1321,
       110,
       22
      ],
@@ -1942,7 +2165,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1226,
+      1321,
       110,
       22
      ],
@@ -1960,7 +2183,7 @@
      "numoutlets": 0,
      "patching_rect": [
       930,
-      1226,
+      1321,
       260,
       20
      ],
@@ -1976,7 +2199,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1200,
-      1226,
+      1321,
       24,
       22
      ],
@@ -1994,7 +2217,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1230,
-      1226,
+      1321,
       40,
       22
      ],
@@ -2012,7 +2235,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1280,
+      1375,
       900,
       20
      ],
@@ -2028,7 +2251,7 @@
      "numoutlets": 2,
      "patching_rect": [
       20,
-      1305,
+      1400,
       50,
       22
      ],
@@ -2047,7 +2270,7 @@
      "numoutlets": 5,
      "patching_rect": [
       90,
-      1305,
+      1400,
       130,
       22
      ],
@@ -2069,7 +2292,7 @@
      "numoutlets": 2,
      "patching_rect": [
       240,
-      1305,
+      1400,
       620,
       22
      ],
@@ -2088,7 +2311,7 @@
      "numoutlets": 2,
      "patching_rect": [
       880,
-      1305,
+      1400,
       560,
       22
      ],
@@ -2107,7 +2330,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1341,
+      1436,
       60,
       20
      ],
@@ -2123,7 +2346,7 @@
      "numoutlets": 1,
      "patching_rect": [
       90,
-      1341,
+      1436,
       80,
       22
      ],
@@ -2141,7 +2364,7 @@
      "numoutlets": 1,
      "patching_rect": [
       180,
-      1341,
+      1436,
       120,
       22
      ],
@@ -2159,7 +2382,7 @@
      "numoutlets": 1,
      "patching_rect": [
       310,
-      1341,
+      1436,
       120,
       22
      ],
@@ -2177,7 +2400,7 @@
      "numoutlets": 1,
      "patching_rect": [
       440,
-      1341,
+      1436,
       80,
       22
      ],
@@ -2195,7 +2418,7 @@
      "numoutlets": 1,
      "patching_rect": [
       530,
-      1341,
+      1436,
       90,
       22
      ],
@@ -2213,7 +2436,7 @@
      "numoutlets": 1,
      "patching_rect": [
       630,
-      1341,
+      1436,
       100,
       22
      ],
@@ -2231,7 +2454,7 @@
      "numoutlets": 1,
      "patching_rect": [
       740,
-      1341,
+      1436,
       100,
       22
      ],
@@ -2249,7 +2472,7 @@
      "numoutlets": 1,
      "patching_rect": [
       870,
-      1341,
+      1436,
       130,
       22
      ],
@@ -2267,7 +2490,7 @@
      "numoutlets": 0,
      "patching_rect": [
       1010,
-      1341,
+      1436,
       180,
       20
      ],
@@ -2283,7 +2506,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1377,
+      1472,
       60,
       20
      ],
@@ -2299,7 +2522,7 @@
      "numoutlets": 1,
      "patching_rect": [
       90,
-      1377,
+      1472,
       70,
       22
      ],
@@ -2317,7 +2540,7 @@
      "numoutlets": 5,
      "patching_rect": [
       170,
-      1377,
+      1472,
       220,
       22
      ],
@@ -2339,7 +2562,7 @@
      "numoutlets": 1,
      "patching_rect": [
       20,
-      1407,
+      1502,
       60,
       22
      ],
@@ -2357,7 +2580,7 @@
      "numoutlets": 0,
      "patching_rect": [
       90,
-      1407,
+      1502,
       70,
       22
      ],
@@ -2373,7 +2596,7 @@
      "numoutlets": 1,
      "patching_rect": [
       170,
-      1407,
+      1502,
       720,
       22
      ],
@@ -2391,7 +2614,7 @@
      "numoutlets": 1,
      "patching_rect": [
       900,
-      1407,
+      1502,
       200,
       22
      ],
@@ -2409,7 +2632,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1110,
-      1407,
+      1502,
       220,
       22
      ],
@@ -2427,7 +2650,7 @@
      "numoutlets": 1,
      "patching_rect": [
       20,
-      1435,
+      1530,
       60,
       22
      ],
@@ -2445,7 +2668,7 @@
      "numoutlets": 0,
      "patching_rect": [
       90,
-      1435,
+      1530,
       70,
       22
      ],
@@ -2461,7 +2684,7 @@
      "numoutlets": 1,
      "patching_rect": [
       170,
-      1435,
+      1530,
       720,
       22
      ],
@@ -2479,7 +2702,7 @@
      "numoutlets": 1,
      "patching_rect": [
       900,
-      1435,
+      1530,
       200,
       22
      ],
@@ -2497,7 +2720,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1110,
-      1435,
+      1530,
       220,
       22
      ],
@@ -2515,7 +2738,7 @@
      "numoutlets": 1,
      "patching_rect": [
       20,
-      1463,
+      1558,
       60,
       22
      ],
@@ -2533,7 +2756,7 @@
      "numoutlets": 0,
      "patching_rect": [
       90,
-      1463,
+      1558,
       70,
       22
      ],
@@ -2549,7 +2772,7 @@
      "numoutlets": 1,
      "patching_rect": [
       170,
-      1463,
+      1558,
       720,
       22
      ],
@@ -2567,7 +2790,7 @@
      "numoutlets": 1,
      "patching_rect": [
       900,
-      1463,
+      1558,
       200,
       22
      ],
@@ -2585,7 +2808,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1110,
-      1463,
+      1558,
       220,
       22
      ],
@@ -2603,7 +2826,7 @@
      "numoutlets": 1,
      "patching_rect": [
       20,
-      1491,
+      1586,
       60,
       22
      ],
@@ -2621,7 +2844,7 @@
      "numoutlets": 0,
      "patching_rect": [
       90,
-      1491,
+      1586,
       70,
       22
      ],
@@ -2637,7 +2860,7 @@
      "numoutlets": 1,
      "patching_rect": [
       170,
-      1491,
+      1586,
       720,
       22
      ],
@@ -2655,7 +2878,7 @@
      "numoutlets": 1,
      "patching_rect": [
       900,
-      1491,
+      1586,
       200,
       22
      ],
@@ -2673,7 +2896,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1110,
-      1491,
+      1586,
       220,
       22
      ],
@@ -2691,7 +2914,7 @@
      "numoutlets": 0,
      "patching_rect": [
       1080,
-      1514,
+      1609,
       70,
       22
      ],
@@ -2707,7 +2930,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1539,
+      1634,
       900,
       20
      ],
@@ -2723,7 +2946,7 @@
      "numoutlets": 1,
      "patching_rect": [
       940,
-      1539,
+      1634,
       40,
       22
      ],
@@ -2741,7 +2964,7 @@
      "numoutlets": 0,
      "patching_rect": [
       990,
-      1539,
+      1634,
       70,
       22
      ],
@@ -2757,7 +2980,7 @@
      "numoutlets": 1,
      "patching_rect": [
       1070,
-      1539,
+      1634,
       70,
       22
      ],
@@ -2775,7 +2998,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1569,
+      1664,
       250,
       22
      ],
@@ -2791,7 +3014,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      1569,
+      1664,
       24,
       24
      ],
@@ -2808,7 +3031,7 @@
      "numoutlets": 4,
      "patching_rect": [
       310,
-      1569,
+      1664,
       100,
       22
      ],
@@ -2829,7 +3052,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1569,
+      1664,
       380,
       22
      ],
@@ -2847,7 +3070,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1569,
+      1664,
       60,
       22
      ],
@@ -2865,7 +3088,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      1569,
+      1664,
       70,
       22
      ],
@@ -2881,7 +3104,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1595,
+      1690,
       900,
       22
      ],
@@ -2899,7 +3122,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1631,
+      1726,
       250,
       22
      ],
@@ -2915,7 +3138,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      1631,
+      1726,
       24,
       24
      ],
@@ -2932,7 +3155,7 @@
      "numoutlets": 4,
      "patching_rect": [
       310,
-      1631,
+      1726,
       100,
       22
      ],
@@ -2953,7 +3176,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1631,
+      1726,
       380,
       22
      ],
@@ -2971,7 +3194,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1631,
+      1726,
       60,
       22
      ],
@@ -2989,7 +3212,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      1631,
+      1726,
       70,
       22
      ],
@@ -3005,7 +3228,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1657,
+      1752,
       900,
       22
      ],
@@ -3023,7 +3246,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1693,
+      1788,
       250,
       22
      ],
@@ -3039,7 +3262,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      1693,
+      1788,
       24,
       24
      ],
@@ -3056,7 +3279,7 @@
      "numoutlets": 4,
      "patching_rect": [
       310,
-      1693,
+      1788,
       100,
       22
      ],
@@ -3077,7 +3300,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1693,
+      1788,
       380,
       22
      ],
@@ -3095,7 +3318,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1693,
+      1788,
       60,
       22
      ],
@@ -3113,7 +3336,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      1693,
+      1788,
       70,
       22
      ],
@@ -3129,7 +3352,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1719,
+      1814,
       900,
       22
      ],
@@ -3147,7 +3370,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1755,
+      1850,
       250,
       22
      ],
@@ -3163,7 +3386,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      1755,
+      1850,
       24,
       24
      ],
@@ -3180,7 +3403,7 @@
      "numoutlets": 4,
      "patching_rect": [
       310,
-      1755,
+      1850,
       100,
       22
      ],
@@ -3201,7 +3424,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1755,
+      1850,
       380,
       22
      ],
@@ -3219,7 +3442,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1755,
+      1850,
       60,
       22
      ],
@@ -3237,7 +3460,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      1755,
+      1850,
       70,
       22
      ],
@@ -3253,7 +3476,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1781,
+      1876,
       900,
       22
      ],
@@ -3271,7 +3494,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1817,
+      1912,
       250,
       22
      ],
@@ -3287,7 +3510,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      1817,
+      1912,
       24,
       24
      ],
@@ -3304,7 +3527,7 @@
      "numoutlets": 4,
      "patching_rect": [
       310,
-      1817,
+      1912,
       100,
       22
      ],
@@ -3325,7 +3548,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1817,
+      1912,
       380,
       22
      ],
@@ -3343,7 +3566,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1817,
+      1912,
       60,
       22
      ],
@@ -3361,7 +3584,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      1817,
+      1912,
       70,
       22
      ],
@@ -3377,7 +3600,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1843,
+      1938,
       900,
       22
      ],
@@ -3395,7 +3618,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1879,
+      1974,
       250,
       22
      ],
@@ -3411,7 +3634,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      1879,
+      1974,
       24,
       24
      ],
@@ -3428,7 +3651,7 @@
      "numoutlets": 5,
      "patching_rect": [
       310,
-      1879,
+      1974,
       100,
       22
      ],
@@ -3450,7 +3673,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1879,
+      1974,
       380,
       22
      ],
@@ -3468,7 +3691,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1879,
+      1974,
       60,
       22
      ],
@@ -3486,7 +3709,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      1879,
+      1974,
       70,
       22
      ],
@@ -3502,7 +3725,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1905,
+      2000,
       900,
       22
      ],
@@ -3520,7 +3743,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1931,
+      2026,
       80,
       22
      ],
@@ -3538,7 +3761,7 @@
      "numoutlets": 1,
      "patching_rect": [
       510,
-      1931,
+      2026,
       60,
       22
      ],
@@ -3556,7 +3779,7 @@
      "numoutlets": 1,
      "patching_rect": [
       580,
-      1931,
+      2026,
       740,
       22
      ],
@@ -3574,7 +3797,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      1967,
+      2062,
       250,
       22
      ],
@@ -3590,7 +3813,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      1967,
+      2062,
       24,
       24
      ],
@@ -3607,7 +3830,7 @@
      "numoutlets": 5,
      "patching_rect": [
       310,
-      1967,
+      2062,
       100,
       22
      ],
@@ -3629,7 +3852,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1967,
+      2062,
       380,
       22
      ],
@@ -3647,7 +3870,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      1967,
+      2062,
       60,
       22
      ],
@@ -3665,7 +3888,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      1967,
+      2062,
       70,
       22
      ],
@@ -3681,7 +3904,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      1993,
+      2088,
       900,
       22
      ],
@@ -3699,7 +3922,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2019,
+      2114,
       80,
       22
      ],
@@ -3717,7 +3940,7 @@
      "numoutlets": 1,
      "patching_rect": [
       510,
-      2019,
+      2114,
       60,
       22
      ],
@@ -3735,7 +3958,7 @@
      "numoutlets": 1,
      "patching_rect": [
       580,
-      2019,
+      2114,
       740,
       22
      ],
@@ -3753,7 +3976,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      2055,
+      2150,
       250,
       22
      ],
@@ -3769,7 +3992,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      2055,
+      2150,
       24,
       24
      ],
@@ -3786,7 +4009,7 @@
      "numoutlets": 5,
      "patching_rect": [
       310,
-      2055,
+      2150,
       100,
       22
      ],
@@ -3808,7 +4031,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2055,
+      2150,
       380,
       22
      ],
@@ -3826,7 +4049,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      2055,
+      2150,
       60,
       22
      ],
@@ -3844,7 +4067,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      2055,
+      2150,
       70,
       22
      ],
@@ -3860,7 +4083,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2081,
+      2176,
       900,
       22
      ],
@@ -3878,7 +4101,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2107,
+      2202,
       80,
       22
      ],
@@ -3896,7 +4119,7 @@
      "numoutlets": 1,
      "patching_rect": [
       510,
-      2107,
+      2202,
       60,
       22
      ],
@@ -3914,7 +4137,7 @@
      "numoutlets": 1,
      "patching_rect": [
       580,
-      2107,
+      2202,
       740,
       22
      ],
@@ -3932,7 +4155,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      2143,
+      2238,
       250,
       22
      ],
@@ -3948,7 +4171,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      2143,
+      2238,
       24,
       24
      ],
@@ -3965,7 +4188,7 @@
      "numoutlets": 5,
      "patching_rect": [
       310,
-      2143,
+      2238,
       100,
       22
      ],
@@ -3987,7 +4210,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2143,
+      2238,
       380,
       22
      ],
@@ -4005,7 +4228,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      2143,
+      2238,
       60,
       22
      ],
@@ -4023,7 +4246,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      2143,
+      2238,
       70,
       22
      ],
@@ -4039,7 +4262,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2169,
+      2264,
       900,
       22
      ],
@@ -4057,7 +4280,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2195,
+      2290,
       80,
       22
      ],
@@ -4075,7 +4298,7 @@
      "numoutlets": 1,
      "patching_rect": [
       510,
-      2195,
+      2290,
       60,
       22
      ],
@@ -4093,7 +4316,7 @@
      "numoutlets": 1,
      "patching_rect": [
       580,
-      2195,
+      2290,
       740,
       22
      ],
@@ -4111,7 +4334,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      2231,
+      2326,
       250,
       22
      ],
@@ -4127,7 +4350,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      2231,
+      2326,
       24,
       24
      ],
@@ -4144,7 +4367,7 @@
      "numoutlets": 7,
      "patching_rect": [
       310,
-      2231,
+      2326,
       100,
       22
      ],
@@ -4168,7 +4391,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2231,
+      2326,
       380,
       22
      ],
@@ -4186,7 +4409,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      2231,
+      2326,
       60,
       22
      ],
@@ -4204,7 +4427,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      2231,
+      2326,
       70,
       22
      ],
@@ -4220,7 +4443,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2257,
+      2352,
       900,
       22
      ],
@@ -4238,7 +4461,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2283,
+      2378,
       80,
       22
      ],
@@ -4256,7 +4479,7 @@
      "numoutlets": 1,
      "patching_rect": [
       510,
-      2283,
+      2378,
       60,
       22
      ],
@@ -4274,7 +4497,7 @@
      "numoutlets": 1,
      "patching_rect": [
       580,
-      2283,
+      2378,
       740,
       22
      ],
@@ -4292,7 +4515,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2309,
+      2404,
       80,
       22
      ],
@@ -4310,7 +4533,7 @@
      "numoutlets": 1,
      "patching_rect": [
       510,
-      2309,
+      2404,
       60,
       22
      ],
@@ -4328,7 +4551,7 @@
      "numoutlets": 1,
      "patching_rect": [
       580,
-      2309,
+      2404,
       740,
       22
      ],
@@ -4346,7 +4569,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2335,
+      2430,
       80,
       22
      ],
@@ -4364,7 +4587,7 @@
      "numoutlets": 1,
      "patching_rect": [
       510,
-      2335,
+      2430,
       60,
       22
      ],
@@ -4382,7 +4605,7 @@
      "numoutlets": 1,
      "patching_rect": [
       580,
-      2335,
+      2430,
       740,
       22
      ],
@@ -4400,7 +4623,7 @@
      "numoutlets": 0,
      "patching_rect": [
       20,
-      2371,
+      2466,
       250,
       22
      ],
@@ -4416,7 +4639,7 @@
      "numoutlets": 1,
      "patching_rect": [
       275,
-      2371,
+      2466,
       24,
       24
      ],
@@ -4433,7 +4656,7 @@
      "numoutlets": 4,
      "patching_rect": [
       310,
-      2371,
+      2466,
       100,
       22
      ],
@@ -4454,7 +4677,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2371,
+      2466,
       380,
       22
      ],
@@ -4472,7 +4695,7 @@
      "numoutlets": 1,
      "patching_rect": [
       810,
-      2371,
+      2466,
       60,
       22
      ],
@@ -4490,7 +4713,7 @@
      "numoutlets": 0,
      "patching_rect": [
       880,
-      2371,
+      2466,
       70,
       22
      ],
@@ -4506,7 +4729,7 @@
      "numoutlets": 1,
      "patching_rect": [
       420,
-      2397,
+      2492,
       900,
       22
      ],
@@ -5670,6 +5893,186 @@
      ],
      "destination": [
       "shape",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "only",
+      0
+     ],
+     "destination": [
+      "onlyT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "onlyT",
+      0
+     ],
+     "destination": [
+      "off0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "onlyT",
+      2
+     ],
+     "destination": [
+      "big",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "back",
+      0
+     ],
+     "destination": [
+      "backT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "backT",
+      0
+     ],
+     "destination": [
+      "on1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "backT",
+      2
+     ],
+     "destination": [
+      "small",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "big",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "small",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "off0",
+      0
+     ],
+     "destination": [
+      "isoT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "off0",
+      0
+     ],
+     "destination": [
+      "vpT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "on1",
+      0
+     ],
+     "destination": [
+      "isoT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "on1",
+      0
+     ],
+     "destination": [
+      "vpT",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "cnt0",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "cnt1",
+      0
+     ],
+     "destination": [
+      "fc",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "cnt2",
+      0
+     ],
+     "destination": [
+      "fc",
       0
      ]
     }

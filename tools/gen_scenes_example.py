@@ -194,6 +194,29 @@ obj("imgT", "t b s", [1350, Y, 45, 22], 1, 2, ["bang", ""])
 wire("imgD", 0, "imgT", 0); wire("imgT", 1, "imgR", 0); wire("imgT", 0, "imgA", 0)
 wire("mdlB", 0, "mdlD", 0); wire("mdlD", 0, "mdlR", 0); wire("mdlR", 0, "duckV", 0); wire("mdlR", 0, "shape", 0)
 
+# --- model check: see the models on their own, and choose how many particles use one -------------
+Y += 36
+com("c-chk", "Check the models: [models only] hides the fluid and enlarges them. The buttons to the right set how many "
+    "particles are drawn as the model; the rest are fluid.", [20, Y, 900, 20])
+Y += 25
+msg("only", "models only", [20, Y, 90, 22])
+msg("back", "fluid back", [120, Y, 80, 22])
+obj("onlyT", "t b b b", [20, Y + 30, 60, 22], 1, 3, ["bang"] * 3)
+obj("backT", "t b b b", [120, Y + 30, 60, 22], 1, 3, ["bang"] * 3)
+msg("big", "param object_scale 0.5", [210, Y + 30, 150, 22])
+msg("small", "param object_scale 0.18", [370, Y + 30, 160, 22])
+msg("off0", "0", [540, Y + 30, 24, 22])
+msg("on1", "1", [570, Y + 30, 24, 22])
+wire("only", 0, "onlyT", 0); wire("onlyT", 0, "off0", 0); wire("onlyT", 2, "big", 0)
+wire("back", 0, "backT", 0); wire("backT", 0, "on1", 0); wire("backT", 2, "small", 0)
+wire("big", 0, "fc", 0); wire("small", 0, "fc", 0)
+for m in ("off0", "on1"):
+    wire(m, 0, "isoT", 0); wire(m, 0, "vpT", 0)
+for i, (n, size, w) in enumerate(((40, 0.18, 0), (400, 0.12, 1), (2000, 0.08, 2))):
+    msg(f"cnt{i}", f"objects {n}, param object_scale {size}", [240 + 250 * i, Y, 240, 22])
+    wire(f"cnt{i}", 0, "fc", 0)
+Y += 34
+
 # --- isosurface + SSF overlay --------------------------------------------------------------
 Y += 36
 com("c-iso", "Surface: the isosurface mesh (density grid, outlet 4) with the screen-space fluid blended over it. "

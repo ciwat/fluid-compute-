@@ -235,9 +235,9 @@ obj("vp", f"jit.gl.videoplane {W} @transform_reset 2 @depth_enable 0 @blend_enab
 
 # controls
 com("c-ctl", "2. Controls (all optional)", [620, 655, 300, 20])
-box("viewm", "umenu", None, [620, 680, 120, 22], 1, 3, ["int", "", ""], items=["shaded", "depth", "normals", "thickness"], parameter_enable=0)
+box("viewm", "umenu", None, [620, 680, 120, 22], 1, 3, ["int", "", ""], items=["shaded", ",", "depth", ",", "normals", ",", "thickness"], parameter_enable=0)
 obj("viewp", "prepend param view", [620, 710, 120, 22])
-box("srcm", "umenu", None, [760, 680, 120, 22], 1, 3, ["int", "", ""], items=["particles", "objects", "combined"], parameter_enable=0)
+box("srcm", "umenu", None, [760, 680, 120, 22], 1, 3, ["int", "", ""], items=["particles", ",", "objects", ",", "combined"], parameter_enable=0)
 obj("srcp", "prepend param mode", [760, 710, 120, 22])
 msg("two", "2", [900, 680, 30, 22])
 msg("sig", "param dsigma 1000., param dstep 3.", [940, 680, 220, 22])

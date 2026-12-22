@@ -226,7 +226,7 @@ obj("comb", f"jit.gl.slab {W} @file fc_depth_combine.jxs @inputs 2 @type float32
 obj("view", f"jit.gl.slab {W} @file fc_depth_view.jxs @inputs 1 @type float32 @adapt 0 @dim 640 360", [20, 600, 640, 22], 1, 2, ["jit_gl_texture", ""])
 obj("vp", f"jit.gl.videoplane {W} @scale 1.78 1. 1. @position 0. 0. 0.", [20, 630, 420, 22], 2, 2)
 com("c-sel", "Depth source:", [700, 570, 100, 20])
-box("sel", "umenu", None, [700, 595, 120, 22], 1, 3, ["int", "", ""], items=["particles", "objects", "combined"], parameter_enable=0)
+box("sel", "umenu", None, [700, 595, 120, 22], 1, 3, ["int", "", ""], items=["particles", ",", "objects", ",", "combined"], parameter_enable=0)
 obj("selm", "prepend param mode", [700, 625, 120, 22])
 msg("two","2",[330, 595, 30, 22])
 msg("nf", "param dnear 2., param dfar 14.", [830, 595, 140, 22])

@@ -549,7 +549,9 @@
      ],
      "items": [
       "particles",
+      ",",
       "objects",
+      ",",
       "combined"
      ],
      "parameter_enable": 0

@@ -702,8 +702,11 @@
      ],
      "items": [
       "shaded",
+      ",",
       "depth",
+      ",",
       "normals",
+      ",",
       "thickness"
      ],
      "parameter_enable": 0
@@ -746,7 +749,9 @@
      ],
      "items": [
       "particles",
+      ",",
       "objects",
+      ",",
       "combined"
      ],
      "parameter_enable": 0
