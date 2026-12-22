@@ -11,6 +11,7 @@
 //   stir rod_radius orbit_radius rad_per_s [hidden]   |  stir off
 //   dance size speed height   hidden sphere on a figure-eight   |  dance off
 //   hand u v (0..127, XY pad) / lift w (0..127 height)          |  hand off
+//   room h   half width of the container the hand moves in (default 2)
 //   level v                   isosurface threshold
 //   breathe lo hi seconds     sweep that threshold              |  breathe off
 //   rock degrees period_seconds              |  rock off
@@ -23,7 +24,7 @@ var mode = "static", time = 0, angle = 0;
 var speed = 15, radius = 9, height = 1, leg = 4;
 var target = [0, -1, 0];
 var rod = null, rocking = null, dancer = null, breath = null;
-var BALL = 0.5, handheight = -1.3, handat = null;
+var BALL = 0.5, HAND = 1, handheight = -1.3, handat = null, roomhalf = 2;   // the hand has its own ghost
 var glidetime = 0, from = null, blend = 1, blendtime = 1, shaking = 0;
 // path keyframes: camera positions on a closed Catmull-Rom loop
 var keys = [[0, 0, 9], [6.5, 2, 6], [5, 5, 3], [0, 7, 5], [-6, 2.5, 5.5], [-4, -0.5, 7.5]];
@@ -140,19 +141,24 @@ function dance(size, speed, height) {
 
 function hand(u, v) {
     if (u === "off") {
-        if (handat) outlet(2, "ghost", 0, "off");
+        if (handat) outlet(2, "ghost", HAND, "off");
         handat = null;
         return;
     }
-    dance("off");
-    handat = [(u / 127 - 0.5) * 4, (0.5 - v / 127) * 4];
-    outlet(2, "ghost", 0, handat[0], handheight, handat[1], BALL);
+    handat = [(u / 127 - 0.5) * 2 * roomhalf, (0.5 - v / 127) * 2 * roomhalf];
+    hold();
+}
+// sent again every frame: a restart or a change of agitator clears all ghosts
+function hold() {
+    if (handat) outlet(2, "ghost", HAND, handat[0], Math.max(handheight, 0.1 - roomhalf), handat[1], BALL);
 }
 
 function lift(w) {
     handheight = -2.3 + 2.3 * w / 127;
-    if (handat) outlet(2, "ghost", 0, handat[0], handheight, handat[1], BALL);
+    hold();
 }
+
+function room(half) { if (half > 0) roomhalf = half; }
 
 function level(v) { outlet(4, "isolevel", v); }
 
@@ -223,6 +229,7 @@ function bang() {
         var a = dancer.a, s = dancer.size;
         outlet(2, "ghost", 0, s * Math.sin(a), dancer.height + 0.7 * Math.sin(3 * a), s * Math.sin(2 * a) / 1.5, BALL);
     }
+    hold();
     if (breath) {
         breath.t += DT;
         level(breath.lo + (breath.hi - breath.lo) * (0.5 - 0.5 * Math.cos(2 * Math.PI * breath.t / breath.period)));

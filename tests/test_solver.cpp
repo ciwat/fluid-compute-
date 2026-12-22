@@ -1110,6 +1110,36 @@ static void test_multifluid() {
     CHECK(one.size() == 1 && one[0].count() == 600, "back to one fluid");
 }
 
+static void test_object_bodies() {
+    ParticleSystem p(3375);
+    p.set_param("spacing", 0.12f);
+    p.set_bounds(-1.6f, 1.6f);
+    p.reset();
+    for (int f = 0; f < 100; ++f) p.step(0.02f);
+    std::vector<InstanceGroup> before;
+    p.build_instances(before);
+    FluidProp box;                       // a solid block whose origin is at its foot
+    box.type = 1.0f; box.cy = 0.2f; box.a = box.b = box.c = 0.2f;
+    CHECK(p.add_body_parts({box}, -0.6f, 0.6f, 0.0f, 0.4f, 7), "a light object body should be accepted");
+    CHECK(p.add_body_parts({box}, 0.6f, 0.6f, 0.0f, 4.0f, 8), "a heavy object body should be accepted");
+    const auto start = p.body_poses();
+    CHECK(start.size() == 2 && std::fabs(start[0].x + 0.6f) < 0.01f && std::fabs(start[0].y - 0.6f) < 0.01f,
+          "a new body's pose is where it was asked for (%f %f)", start.empty() ? 0.0f : start[0].x, start.empty() ? 0.0f : start[0].y);
+    for (int f = 0; f < 250; ++f) p.step(0.02f);
+    const auto after = p.body_poses();
+    // the block's centre is 0.2 up its own y axis from the origin, whichever way it has tumbled
+    auto centre = [](const ParticleSystem::BodyPose& b) { return b.y + 0.2f * (1.0f - 2.0f * (b.qx * b.qx + b.qz * b.qz)); };
+    const float light = after.size() == 2 ? centre(after[0]) : 0.0f, heavy = after.size() == 2 ? centre(after[1]) : 0.0f;
+    CHECK(light > heavy + 0.2f && heavy < -1.25f, "the light one should ride above the heavy one (%f %f)", light, heavy);
+    std::vector<InstanceGroup> groups;
+    p.build_instances(groups);
+    CHECK(groups[0].count() == before[0].count(), "object bodies draw no instances of their own");
+    p.remove_body(7);
+    const auto left = p.body_poses();
+    CHECK(left.size() == 1 && left[0].tag == 8 && std::fabs(left[0].y - after[1].y) < 0.02f, "removing one leaves the other in place");
+    printf("object bodies: light centre %.2f, heavy centre %.2f\n", light, heavy);
+}
+
 static void test_vapour_has_no_surface() {
     ParticleSystem p(512);
     p.set_phase_count(4, 1);                       // everything is dealt to phase 0
@@ -1190,6 +1220,7 @@ int main() {
     test_multifluid();
     test_vapour_phase();
     test_vapour_has_no_surface();
+    test_object_bodies();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

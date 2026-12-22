@@ -49,7 +49,7 @@ DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "
          + ["cdist", "chgt", "cang", "cspin", "caim", "clens", "cshake", "cglide"]
          + ["mObj", "mPlaced", "dx", "dz", "dlift", "dsize", "dyaw", "dpitch", "droll", "dspin", "dfall"]
          + [f"o{c}{k}" for c in "ms" for k in range(10)]
-         + ["mInto", "fxdur", "fxamt", "g3"])
+         + ["mInto", "fxdur", "fxamt", "g3", "dphys", "dweight", "dflip"] + [f"tx{k}" for k in range(10)])
 obj("js", "js fc_builder.js", 20, 760, 130, 1, 1)
 obj("rt", "route " + " ".join(DESTS), 20, 800, 1800, 1, len(DESTS) + 1)
 wire("js", 0, "rt", 0)
@@ -263,6 +263,20 @@ def fx_button(text, cmd, x, y, w):
 
 
 fx_button("melt", "melt", 990, 614, 60); fx_button("evaporate", "evaporate", 1056, 614, 80); fx_button("condense", "condense", 1142, 614, 80)
+
+# --- panel: physical objects and textures --------------------------------------------------------------
+switch("dphys", "physical", 10, 646)
+label("h-dweight", "weight (under 1 floats)", 108, 648, 140)
+num("dweight", 0, 0); new("dweight", 250, 646, 52); wire("rt", DESTS.index("dweight"), "dweight", 0); feed("dweight", "dweight")
+switch("dflip", "flip texture", 320, 646); B["h-dflip"]["presentation_rect"][2] = 90.0
+for k in range(10):
+    obj(f"tx{k}", f"jit.gl.texture multi_world @name fc_tx{k} @rectangle 0", 700, 3000 + 26 * k, 300, 1, 2)
+    wire("rt", DESTS.index(f"tx{k}"), f"tx{k}", 0)
+    B.update({b["box"]["id"]: b["box"] for b in m.boxes})
+    B[f"om{k}"]["text"] += f" @texture fc_tx{k}"
+# where the physical objects are, on request
+obj("rpose", "route pose", 20, 3000, 70, 2, 2); obj("ppose", "prepend pose", 20, 3030, 90)
+wire("fc", 5, "rpose", 0); wire("rpose", 0, "ppose", 0); wire("ppose", 0, "js", 0)
 
 panel = m.patch["patcher"]
 panel["openinpresentation"] = 1

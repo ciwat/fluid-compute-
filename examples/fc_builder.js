@@ -42,7 +42,7 @@ var CAMERAS = [["still", view(0, 6, 1.8)], ["slow orbit", view(8, 6, 2)], ["fast
                ["pull back", move(9, view(6, 3, 0.8, { aim: -1 }), view(6, 9, 3))],
                ["crane up", move(10, view(8, 5.5, -0.2), view(8, 3, 6))],
                ["vertigo", move(8, view(0, 4.2, 0.8, { lens: 65 }), view(0, 9.5, 1.8, { lens: 29 }))]];
-var DROPKEYS = { dx: "x", dz: "z", dlift: "lift", dsize: "size", dyaw: "yaw", dpitch: "pitch", droll: "roll", dspin: "spin", dfall: "fall" };
+var DROPKEYS = { dx: "x", dz: "z", dlift: "lift", dsize: "size", dyaw: "yaw", dpitch: "pitch", droll: "roll", dspin: "spin", dfall: "fall", dphys: "physical", dweight: "weight" };
 var CAMKEYS = { cdist: "dist", chgt: "height", cang: "angle", cspin: "spin", caim: "aim", clens: "lens", cshake: "shake" };
 
 // timed events: what can happen, and the choices for each
@@ -95,8 +95,9 @@ var recording = 0, frame = 0, evsel = -1;
 var draft = { at: 5, what: 0, value: 0 };
 // the dropper: what the next drop will be, and the objects now in the tank
 var POOL = 10;
-var dropper = { object: 0, x: 0, z: 0, lift: 0, size: 1, yaw: 0, pitch: 0, roll: 0, spin: 1, fall: 1 };
+var dropper = { object: 0, x: 0, z: 0, lift: 0, size: 1, yaw: 0, pitch: 0, roll: 0, spin: 1, fall: 1, physical: 0, weight: 0.6 };
 var tank = [];               // per placed object: { t, b, angle, speed, height, rest, landed }
+var tags = 0, white = null, flipTex = 0, shown = [];    // shown: the texture each mesh slot holds
 var loadedObj = null, objPath = "", objCache = {};
 var meshes = [], picked = -1, dripping = false, opacity = 1, uid = 0;
 var models = ["", "", ""];
@@ -175,6 +176,7 @@ function init() {
     menu("mObj", OBJECTS);
     menu("mInto", ["fluid A", "fluid B", "fluid C"]);
     out("fxdur", "set", effect.dur); out("fxamt", "set", effect.amount);
+    out("dweight", "set", dropper.weight);
     showDropper();
     menu("mWhat", WHAT); menu("mVal", choices(WHAT[draft.what])); out("eAt", "set", draft.at);
     ready = true;
@@ -260,6 +262,8 @@ function apply() {
     models = ["", "", ""];
     out("fc", "backend", "gpu"); out("fc", "dt", DT); out("fc", "param", "substeps", 6);
     out("fc", "bounds", -1.6, 1.6); out("fc", "shapes", 6);
+    out("dir", "room", 1.6);
+    shown = [];
     showTimeline();
     restart();
 }
@@ -272,6 +276,7 @@ function restart() {
     out("g3", "color", 0.85, 0.92, 1, 0.3);
     sendPhases();
     out("fc", "fill", scene.fill);
+    tank = [];                        // the reset drops their bodies; they are made again with the scene
     out("fc", "clearbodies");
     out("fc", "reset");
     out("fc", "objects", COUNT);
@@ -397,9 +402,26 @@ function readGlb(path) {
         return out;
     }
     var def;
-    try { def = parseGlb(read, f.eof); } catch (e) { def = String(e); }
+    try {
+        def = parseGlb(read, f.eof);
+        if (def.image) def.texture = saveImage(read, def.image, path);
+    } catch (e) { def = String(e); }
     f.close();
     return def;
+}
+// Jitter reads images from files, so the texture is copied out of the GLB to beside the patch
+function saveImage(read, image, path) {
+    var name = path.replace(/^.*[\/\\]/, "").replace(/\.glb$/i, "").replace(/[^A-Za-z0-9_-]/g, "_");
+    var to = here() + "fc_texture_" + name + image.ext, f = new File(to, "write"), done, i;
+    if (!f.isopen) { post("fc_builder: cannot write " + to + "; the model loads without its texture\n"); return null; }
+    for (done = 0; done < image.length; done += 4096) {
+        var piece = read(image.offset + done, Math.min(4096, image.length - done));
+        for (i = 0; i < piece.length; i++) piece[i] &= 255;
+        f.writebytes(piece);
+    }
+    f.eof = f.position;
+    f.close();
+    return to;
 }
 function loadObj(path) {                       // a model for the dropper: .glb or .obj
     if (objCache[path] !== undefined) return objCache[path];
@@ -414,7 +436,8 @@ function loadObj(path) {                       // a model for the dropper: .glb 
         why = "it needs faces, and at most 300000 triangles";
     }
     if (!def) post("fc_builder: cannot use " + path + " (" + why + ")\n");
-    else post("fc_builder: loaded " + path + ": " + def.mesh.length / 3 + " triangles, " + def.parts.length + " collision boxes\n");
+    else post("fc_builder: loaded " + path + ": " + def.mesh.length / 3 + " triangles, " + def.parts.length + " collision boxes"
+              + (def.texture ? (def.images > 1 ? ", one of its " + def.images + " textures" : ", textured") : ", no texture") + "\n");
     return (objCache[path] = def);
 }
 function primCount(extra) {
@@ -431,14 +454,55 @@ function admit(t, fall) {
         return false;
     }
     var rest = restingY(b, t), high = Math.max(rest, 1.5);
-    tank.push({ t: t, b: b, angle: 0, scale: 1, sink: 0, speed: 0, height: fall ? high : rest, rest: rest, landed: !fall || high === rest });
+    var o = { t: t, b: b, angle: 0, scale: 1, sink: 0, speed: 0, height: fall ? high : rest, rest: rest, landed: !fall || high === rest,
+              said: JSON.stringify(t), image: t.obj && objCache[t.obj] ? objCache[t.obj].texture : null };
+    tank.push(o);
+    if (t.physical) {
+        o.landed = true;
+        o.tag = ++tags;
+        // a body is let go above the liquid, not inside it
+        o.pose = { p: [t.x, fall ? Math.max(rest, Math.min(1.0, rest + 2.0)) : rest, t.z], q: [0, 0, 0, 1] };
+        o.base = [0, 0, 0, 1];
+        makeBody(o);
+    }
     return true;
+}
+// ---- physical objects: rigid bodies in the external, drawn here --------------------------------
+function makeBody(o) {
+    var i, list = prims(o.b, [0, 0, 0], 0, [0, 0, 0], o.scale, o.base);
+    for (i = 0; i < list.length; i++) toFc("bodypart", list[i].slice(0, 12));
+    toFc("bodymake", [o.tag, Math.max(0.1, Math.min(8, o.t.weight || 0.6)), o.pose.p[0], o.pose.p[1], o.pose.p[2]]);
+}
+function toFc(name, numbers) { muted++; outlet(0, ["fc", name].concat(numbers)); muted--; }
+function isBody(o) { return o.tag !== undefined && !o.frozen; }
+// after the floating bodies are cleared, put the physical objects back as they were
+function remakeBodies() {
+    var i;
+    for (i = 0; i < tank.length; i++) if (isBody(tank[i])) {
+        tank[i].base = qmul(tank[i].pose.q, tank[i].base);
+        tank[i].pose.q = [0, 0, 0, 1];
+        makeBody(tank[i]);
+    }
+}
+// the external's answer to "poses"
+function pose(tag, x, y, z, qx, qy, qz, qw) {
+    var i;
+    for (i = 0; i < tank.length; i++) if (tank[i].tag === tag && !tank[i].frozen) tank[i].pose = { p: [x, y, z], q: [qx, qy, qz, qw] };
+}
+// how an object that is not upright is turned
+function attitude(o) { return o.frozen || (isBody(o) ? qmul(o.pose.q, o.base) : null); }
+function turnTo(dest, q) {
+    var w = Math.max(-1, Math.min(1, q[3])), s = Math.sqrt(1 - w * w);
+    if (s < 1e-4) out(dest, "rotate", 0, 0, 1, 0);
+    else out(dest, "rotate", 2 * Math.acos(w) * 180 / Math.PI, q[0] / s, q[1] / s, q[2] / s);
 }
 function sendPrims() {
     var i, j, n = 0;
     out("fc", "prim", "off");
     for (i = 0; i < tank.length; i++) {
-        var o = tank[i], list = prims(o.b, originOf(o), o.angle, [0, o.landed ? 0 : -o.speed, 0], o.scale);
+        var o = tank[i];
+        if (isBody(o)) continue;
+        var list = prims(o.b, originOf(o), o.angle, [0, o.landed ? 0 : -o.speed, 0], o.scale, o.frozen);
         for (j = 0; j < list.length; j++) outlet_prim(n++, list[j]);
     }
 }
@@ -452,6 +516,7 @@ function meshFor(dest, data, at, turn) {
     for (i = 0; i < n; i++) {
         var v = data.slice(12 * i, 12 * i + 12);
         v[11] = opacity;
+        if (flipTex) v[4] = 1 - v[4];
         m.setcell1d.apply(m, [i].concat(v));
     }
     out(dest, "position", at[0], at[1], at[2]);
@@ -460,15 +525,32 @@ function meshFor(dest, data, at, turn) {
     out(dest, "enable", 1);
 }
 // a melting object keeps its foot where it stands; an evaporating one shrinks in place
-function originOf(o) { return [o.t.x, o.height + o.sink * o.b.low * (1 - o.scale), o.t.z]; }
+function originOf(o) {
+    if (o.frozen || isBody(o)) return o.pose.p;
+    return [o.t.x, o.height + o.sink * o.b.low * (1 - o.scale), o.t.z];
+}
 function moveMesh(k) {
-    var o = tank[k], at = originOf(o), s = o.scale;
+    var o = tank[k], at = originOf(o), s = o.scale, q = attitude(o);
     out("om" + k, "position", at[0], at[1], at[2]);
     out("om" + k, "scale", s, s, s);
+    if (q) turnTo("om" + k, q);
     if (o.b.turning.length) {
-        out("os" + k, "position", at[0] + s * o.b.pivot[0], at[1] + s * o.b.pivot[1], at[2] + s * o.b.pivot[2]);
+        var arm = q ? qrot(q, o.b.pivot) : o.b.pivot;
+        out("os" + k, "position", at[0] + s * arm[0], at[1] + s * arm[1], at[2] + s * arm[2]);
         out("os" + k, "scale", s, s, s);
-        out("os" + k, "rotate", o.angle * 180 / Math.PI % 360, o.b.axis[0], o.b.axis[1], o.b.axis[2]);
+        if (q) turnTo("os" + k, q);                    // a tipped or floating object stops spinning
+        else out("os" + k, "rotate", o.angle * 180 / Math.PI % 360, o.b.axis[0], o.b.axis[1], o.b.axis[2]);
+    }
+}
+// each mesh slot has a texture; plain objects get a white one
+function texture(slot, file) {
+    var want = file || "";
+    if (shown[slot] === want) return;
+    shown[slot] = want;
+    if (file) out("tx" + slot, "read", file);
+    else {
+        if (!white) { white = new JitterMatrix(4, "char", 4, 4); white.setall(255); }
+        out("tx" + slot, "jit_matrix", white.name);
     }
 }
 function drawTank() {
@@ -476,6 +558,7 @@ function drawTank() {
     for (i = 0; i < POOL; i++) {
         var o = tank[i];
         if (!o) { out("om" + i, "enable", 0); out("os" + i, "enable", 0); continue; }
+        texture(i, o.image);
         meshFor("om" + i, o.b.tris, [o.t.x, o.height, o.t.z], 0);
         meshFor("os" + i, o.b.turning, [o.t.x, o.height, o.t.z], 0);
         moveMesh(i);
@@ -492,13 +575,24 @@ function showObjects() {
 function refreshTank() { sendPrims(); drawTank(); showObjects(); if (dripping) { dripping = false; sendPour(); } }
 // rebuild the tank from the live list (restart, recall): everything already landed
 function placeAll() {
-    var i, fitted = [];
+    var i, j, fitted = [], old = tank;
     tank = [];
     if (melting.length) sendPour();
     melting = [];
-    for (i = 0; i < live.props.length; i++) if (admit(live.props[i], false)) fitted.push(live.props[i]);
+    for (i = 0; i < live.props.length; i++) {
+        var t = live.props[i], kept = null;
+        for (j = 0; j < old.length && !kept; j++)          // a floating object stays where it has got to
+            if (old[j] && isBody(old[j]) && old[j].said === JSON.stringify(t)) { kept = old[j]; old[j] = null; }
+        if (kept) { kept.t = t; tank.push(kept); fitted.push(t); }
+        else if (admit(t, false)) fitted.push(t);
+    }
     live.props = fitted;
+    dropBodies(old);
     refreshTank();
+}
+function dropBodies(list) {
+    var i;
+    for (i = 0; i < list.length; i++) if (list[i] && isBody(list[i])) out("fc", "bodydrop", list[i].tag);
 }
 function dropObject(t, fall) {
     if (!admit(copy(t), fall)) return false;
@@ -527,7 +621,11 @@ function dissolve(o, into, secs, amount) {
         vaporous = true;
         vapour("rising");
     }
-    o.sink = into === VAPOUR ? 0 : 1;
+    if (isBody(o)) {                                     // it stops floating and dissolves where it is
+        o.frozen = qmul(o.pose.q, o.base);
+        out("fc", "bodydrop", o.tag);
+    }
+    o.sink = into === VAPOUR || o.frozen ? 0 : 1;
     o.landed = true;
     melting.push({ o: o, into: into, age: 0, secs: Math.max(0.5, secs), amount: Math.max(20, Math.min(2000, amount)) });
 }
@@ -546,7 +644,8 @@ function stepMelting() {
     var rate = m.amount * melting.length * DT / m.secs;      // particles this frame
     var spacing = 0.12, radius = Math.max(0.04, Math.min(0.5, Math.sqrt(rate * spacing * spacing * spacing / (Math.PI * speed * DT))));
     out("fc", "param", "pour_phase", m.into);
-    pour(at[0] + o.scale * part.pos[0], at[1] + o.scale * part.pos[1], at[2] + o.scale * part.pos[2], 0, up ? speed : -speed, 0, radius);
+    var from = o.frozen ? qrot(o.frozen, part.pos) : part.pos;
+    pour(at[0] + o.scale * from[0], at[1] + o.scale * from[1], at[2] + o.scale * from[2], 0, up ? speed : -speed, 0, radius);
     for (i = melting.length - 1; i >= 0; i--) {
         m = melting[i];
         if (m.age < m.secs) continue;
@@ -655,13 +754,15 @@ function stepObjects() {
             o.height -= o.speed * DT;
             if (o.height <= o.rest) { o.height = o.rest; o.landed = true; }
         }
-        if (o.b.emit && o.landed) drips.push(o);
+        if (o.b.emit && o.landed && !o.frozen && !isBody(o)) drips.push(o);
     }
+    var floating = tank.filter(isBody).length > 0;
+    if (floating) out("fc", "poses");  // answered at once through pose()
     stepMelting();                     // runs after the pour macros, so it wins the stream while it lasts
     if (falling) sendPrims();          // prims carry the present spin angle, so resending keeps them in step
     for (i = 0; i < tank.length; i++) {
         tank[i].angle += tank[i].b.rate * DT;
-        if (!tank[i].landed || tank[i].b.turning.length || falling) moveMesh(i);
+        if (!tank[i].landed || tank[i].b.turning.length || falling || isBody(tank[i])) moveMesh(i);
     }
     // tear ducts drip and noses sneeze, unless a pour is already running
     if (drips.length && !melting.length && POURS[live.pour] === "none") {
@@ -684,7 +785,7 @@ function fire(e) {
     else if (what === "agitator") { live.agitator = i; sendAgitator(); }
     else if (what === "force") { live.force = i; sendForce(); }
     else if (what === "gravity") { live.gravity = i; sendGravity(); }
-    else if (what === "bodies") { if (i === 0) out("fc", "clearbodies"); else sendBodies(i); }
+    else if (what === "bodies") { if (i === 0) { out("fc", "clearbodies"); remakeBodies(); } else sendBodies(i); }
     else if (what === "camera") {
         live.cam = copy(i === 0 ? e.cam || scene.cam : CAMERAS[i - 1][1]);
         sendCamera(scene.glide);
@@ -883,6 +984,7 @@ function dice(key) {
 function ctl(key, value) {
     if (muted || !live) return;          // our own values echoing back from the patch
     if (DROPKEYS[key]) { dropper[DROPKEYS[key]] = key === "dsize" ? Math.max(0.4, Math.min(2.2, value)) : value; return; }
+    if (key === "dflip") { flipTex = value ? 1 : 0; drawTank(); return; }
     if (key === "fxdur") { effect.dur = Math.max(0.5, value); return; }
     if (key === "fxamt") { effect.amount = Math.max(20, value); return; }
     if (key === "opacity") { opacity = Math.max(0.05, Math.min(1, value)); drawTank(); return; }

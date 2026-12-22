@@ -144,7 +144,7 @@ function qrot(q, v) {
 
 // ---- triangles --------------------------------------------------------------------------------
 // every vertex: x y z  s t  nx ny nz  r g b a
-function vert(out, p, n, col) { out.push(p[0], p[1], p[2], 0, 0, n[0], n[1], n[2], col[0], col[1], col[2], 1); }
+function vert(out, p, n, col, uv) { out.push(p[0], p[1], p[2], uv ? uv[0] : 0, uv ? uv[1] : 0, n[0], n[1], n[2], col[0], col[1], col[2], 1); }
 // spin a profile of [r, y, nr, ny] points about the y axis; a null breaks the surface (sharp corner)
 function revolve(profile, sides) {
     var tris = [], i, j, a, b;
@@ -244,7 +244,7 @@ function build(t, loaded) {
     if (def.mesh) for (i = 0; i < def.mesh.length; i++) {       // a loaded model draws its own triangles
         var m = def.mesh[i], mp = qrot(q, [m.p[0] * size, m.p[1] * size, m.p[2] * size]);
         low = Math.min(low, mp[1]);
-        vert(tris, mp, qrot(q, m.n), m.c || def.col);
+        vert(tris, mp, qrot(q, m.n), m.c || def.col, m.t);
     }
     if (def.mesh) tris = tris.slice(tris.length - def.mesh.length * 12);   // the collision boxes are not drawn
     return { parts: parts, tris: tris, turning: turning, pivot: pivot, axis: axis,
@@ -254,11 +254,13 @@ function build(t, loaded) {
 function restingY(b, t) { return FLOOR - b.low + t.lift; }
 
 // the 24 numbers of each "prim" message, for an object at `origin` turned `angle` about its spin axis
-// `s` shrinks the whole object about its origin (1 = as built)
-function prims(b, origin, angle, velocity, s) {
+// `s` shrinks the whole object about its origin (1 = as built); `tip` turns it all about its origin
+function prims(b, origin, angle, velocity, s, tip) {
     var out = [], i, turn = qaxis(b.axis, angle);
     if (s === undefined) s = 1;
-    var piv = [origin[0] + s * b.pivot[0], origin[1] + s * b.pivot[1], origin[2] + s * b.pivot[2]];
+    function tipped(v) { return tip ? qrot(tip, v) : v; }
+    var arm = tipped(b.pivot), axis = tipped(b.axis);
+    var piv = [origin[0] + s * arm[0], origin[1] + s * arm[1], origin[2] + s * arm[2]];
     for (i = 0; i < b.parts.length; i++) {
         var p = b.parts[i], pos = p.pos, q = p.q;
         if (p.spin) {
@@ -267,9 +269,10 @@ function prims(b, origin, angle, velocity, s) {
             q = qmul(turn, q);
         }
         var w = p.spin ? b.rate : 0;
+        if (tip) { pos = qrot(tip, pos); q = qmul(tip, q); }
         function sz(v) { return s === 1 ? v : Math.max(v * s, v > 0 ? 0.04 : 0); }
         out.push([p.t, origin[0] + s * pos[0], origin[1] + s * pos[1], origin[2] + s * pos[2], q[0], q[1], q[2], q[3],
-                  sz(p.d[0]), sz(p.d[1]), sz(p.d[2]), sz(p.th), b.axis[0] * w, b.axis[1] * w, b.axis[2] * w, piv[0], piv[1], piv[2],
+                  sz(p.d[0]), sz(p.d[1]), sz(p.d[2]), sz(p.th), axis[0] * w, axis[1] * w, axis[2] * w, piv[0], piv[1], piv[2],
                   p.pull, p.swirl, velocity[0], velocity[1], velocity[2]]);
     }
     return out;
@@ -291,12 +294,12 @@ function thin(verts, faces, cells) {
     }
     for (i = 0; i < faces.length; i++) {
         var a = to[faces[i][0]], b = to[faces[i][1]], c = to[faces[i][2]];
-        if (a !== b && b !== c && a !== c) out.push([a, b, c, faces[i][3]]);
+        if (a !== b && b !== c && a !== c) out.push([a, b, c, faces[i][3], faces[i][4]]);
     }
     return { verts: sum.map(function (q) { return [q[0] / q[3], q[1] / q[3], q[2] / q[3]]; }), faces: out };
 }
 
-// faces are [a, b, c, colour]; the model is centred and its longest side made 1
+// faces are [a, b, c, colour, texture coordinates of the three corners (v upward) or nothing]; the model is centred and its longest side made 1
 function modelFrom(verts, faces) {
     var i, k;
     if (!verts.length || !faces.length) return null;
@@ -318,7 +321,9 @@ function modelFrom(verts, faces) {
         var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         var nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
         var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1, nn = [nx / l, ny / l, nz / l];
-        mesh.push({ p: a, n: nn, c: col }, { p: b, n: nn, c: col }, { p: c, n: nn, c: col });
+        var t = faces[i][4];
+        mesh.push({ p: a, n: nn, c: col, t: t && [t[0], t[1]] }, { p: b, n: nn, c: col, t: t && [t[2], t[3]] },
+                  { p: c, n: nn, c: col, t: t && [t[4], t[5]] });
     }
     var boxes = null, cells;
     for (cells = 10; cells >= 3; cells--) { boxes = voxelBoxes(verts, faces, cells); if (boxes.length <= 48) break; }
@@ -411,7 +416,16 @@ function parseGlb(read, size) {
         return out;
     }
 
-    var verts = [], faces = [];
+    var verts = [], faces = [], uses = {};                   // triangles drawn with each image
+    // the base colour texture of a material, if it is one Jitter can read
+    function textureOf(mat) {
+        var info = mat && mat.pbrMetallicRoughness && mat.pbrMetallicRoughness.baseColorTexture;
+        if (!info) return null;
+        var tex = json.textures && json.textures[info.index], img = tex && json.images && json.images[tex.source];
+        if (!img || img.bufferView === undefined || !/image\/(png|jpeg)/.test(img.mimeType)) return null;
+        var move = info.extensions && info.extensions.KHR_texture_transform || {};
+        return { image: tex.source, set: move.texCoord !== undefined ? move.texCoord : info.texCoord || 0, move: move };
+    }
     function add(mesh, m) {
         // a mirrored node turns its triangles inside out
         var flip = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]) < 0;
@@ -430,6 +444,16 @@ function parseGlb(read, size) {
             var f = mat && mat.pbrMetallicRoughness && mat.pbrMetallicRoughness.baseColorFactor;
             // the factor is linear light; a white one usually means the colour is in a texture
             var col = f && (f[0] < 0.99 || f[1] < 0.99 || f[2] < 0.99) ? [Math.pow(f[0], 1 / 2.2), Math.pow(f[1], 1 / 2.2), Math.pow(f[2], 1 / 2.2)] : PLAIN;
+            var tex = textureOf(mat), uv = null, corner = null;
+            if (tex && pr.attributes["TEXCOORD_" + tex.set] !== undefined) {
+                uv = values(pr.attributes["TEXCOORD_" + tex.set], 2);
+                if (col === PLAIN) col = [1, 1, 1];          // the texture supplies the colour
+                var o = tex.move.offset || [0, 0], z = tex.move.scale || [1, 1], r = tex.move.rotation || 0;
+                corner = function (i) {                       // glTF counts v downward, Jitter upward
+                    var u = uv[2 * i] * z[0], v = uv[2 * i + 1] * z[1];
+                    return [o[0] + Math.cos(r) * u + Math.sin(r) * v, 1 - (o[1] - Math.sin(r) * u + Math.cos(r) * v)];
+                };
+            }
             var count = mode === 4 ? Math.floor(idx.length / 3) : idx.length - 2;
             for (k = 0; k < count; k++) {
                 var a, b, c;
@@ -437,7 +461,14 @@ function parseGlb(read, size) {
                 else if (mode === 5) { a = idx[k]; b = idx[k + 1 + (k & 1)]; c = idx[k + 2 - (k & 1)]; }     // strip
                 else { a = idx[0]; b = idx[k + 1]; c = idx[k + 2]; }                                          // fan
                 if (a === b || b === c || a === c) continue;
-                faces.push(flip ? [base + a, base + c, base + b, col] : [base + a, base + b, base + c, col]);
+                if (flip) { var swap = b; b = c; c = swap; }
+                var face = [base + a, base + b, base + c, col];
+                if (corner) {
+                    face.push(corner(a).concat(corner(b), corner(c)));
+                    face.image = tex.image;
+                    uses[tex.image] = (uses[tex.image] || 0) + 1;
+                }
+                faces.push(face);
             }
             if (faces.length > READTRIS) throw "has too many triangles; reduce it first";
         });
@@ -466,7 +497,18 @@ function parseGlb(read, size) {
         }
         else json.meshes.forEach(function (mesh) { add(mesh, IDENTITY); });
     } catch (e) { return String(e); }
-    return modelFrom(verts, faces) || "no triangles inside";
+    // one texture per model: the image that covers the most triangles
+    var best = null, key;
+    for (key in uses) if (best === null || uses[key] > uses[best]) best = key;
+    for (i = 0; i < faces.length; i++) if (faces[i].image !== undefined && String(faces[i].image) !== best) faces[i][4] = null;
+    var def = modelFrom(verts, faces);
+    if (!def) return "no triangles inside";
+    if (best !== null) {
+        var img = json.images[Number(best)], view = json.bufferViews[img.bufferView];
+        def.image = { offset: bin + (view.byteOffset || 0), length: view.byteLength, ext: img.mimeType === "image/png" ? ".png" : ".jpg" };
+        def.images = Object.keys(uses).length;
+    }
+    return def;
 }
 
 function voxelBoxes(verts, faces, cells) {

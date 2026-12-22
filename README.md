@@ -325,7 +325,7 @@ pull back, crane up, vertigo). `this view` in the timeline stores the camera as 
 in the x/z pad), and press `DROP`; `fall in` lets it drop from above. The fluid and rigid bodies
 collide with it. Lawnmower, gravity crystal, water wheel, egg beater and windmill have turning parts
 (`spin x` sets the speed, 0 stops them); the crystal also pulls fluid toward it; the tear duct drips
-and the nose sneezes while no pour is running. `load model` takes your own GLB or OBJ (no Draco or meshopt compression, up to 300000 triangles, textures not shown). With an OBJ: its triangles are drawn
+and the nose sneezes while no pour is running. `load model` takes your own GLB or OBJ (no Draco or meshopt compression, up to 300000 triangles, textures from GLB only). Its triangles are drawn
 and up to 48 boxes around its surface collide. Objects are saved with the scene and can be dropped or
 removed from the timeline. Limit 10 objects, 96 parts. Needs the external with the `prim` message and
 `fc_props.js` next to the patch. In liquid-surface mode objects are drawn over the liquid, so lower
@@ -343,3 +343,14 @@ Pick a dropped object under `placed`, then:
 released particles are taken from those already in the scene. All three can be recorded on the timeline.
 Only dropped objects dissolve; the floating rigid bodies do not. The vapour is left out of the surface
 render until it condenses.
+
+### Physical objects, textures, the hand
+
+- `physical`: the next object dropped (or the selected one, with `move to these values`) is a rigid body.
+  It falls, floats or sinks by `weight` (under 1 floats), and is pushed by the fluid and the hand.
+  Spinning parts stop turning, emitters stop dripping, and melting or evaporating it fixes it in place.
+  Needs the external with the `bodypart` / `bodymake` / `poses` messages.
+- Textures: a GLB's base colour image (PNG or JPEG) is copied to `fc_texture_<name>` beside the patch and
+  drawn on the model. One texture per model. `flip texture` turns it over if it lands upside down.
+- The hand is sent every frame on its own ghost (index 1), so restarts, agitator changes and timeline
+  events no longer switch it off. It stays on until `hand off`, and its pad covers the container.

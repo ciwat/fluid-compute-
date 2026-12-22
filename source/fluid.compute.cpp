@@ -38,6 +38,7 @@ typedef struct _fluid_compute {
     t_object ob;
     ParticleSystem* system;
     InstanceOutputs* inst;
+    std::vector<FluidProp>* parts;  // gathered by bodypart until bodymake
     void* matrix_out;      // all particle positions, written into the user's named matrix
     void* inst_pos_out;    // instance positions   -> jit.gl.multiple @glparams position rotate scale
     void* inst_rot_out;    // instance rotations (angle in degrees + axis)
@@ -578,6 +579,50 @@ static void fluid_compute_prim(t_fluid_compute* x, t_symbol*, long argc, t_atom*
     }
 }
 
+// A rigid body in the shape of a dropped object:
+//   bodypart TYPE x y z  qx qy qz qw  a b c thick   (each part, about the object's own origin)
+//   bodymake TAG RATIO X Y Z                        (builds it from the parts sent since the last one)
+//   bodydrop TAG
+//   poses                                           (status outlet: pose TAG x y z qx qy qz qw, one each)
+static void fluid_compute_bodypart(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system || !x->parts) return;
+    float v[12];
+    if (!fluid_compute_numbers(argc, argv, v, 12) || v[0] < 0 || v[0] >= kPropTypeCount || x->parts->size() >= kFluidMaxProps) {
+        object_error((t_object*)x, "fluid.compute: bodypart TYPE(0-7) and 11 numbers");
+        return;
+    }
+    FluidProp p;
+    p.type = v[0];
+    p.cx = v[1]; p.cy = v[2]; p.cz = v[3];
+    p.qx = v[4]; p.qy = v[5]; p.qz = v[6]; p.qw = v[7];
+    p.a = v[8]; p.b = v[9]; p.c = v[10]; p.thick = v[11];
+    x->parts->push_back(p);
+}
+
+static void fluid_compute_bodymake(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system || !x->parts) return;
+    float v[5];
+    if (!fluid_compute_numbers(argc, argv, v, 5) ||
+        !x->system->add_body_parts(*x->parts, v[2], v[3], v[4], v[1], static_cast<int>(v[0])))
+        object_error((t_object*)x, "fluid.compute: bodymake TAG RATIO X Y Z, after at least one bodypart");
+    x->parts->clear();
+}
+
+static void fluid_compute_bodydrop(t_fluid_compute* x, t_atom_long tag) {
+    if (x && x->system) x->system->remove_body(static_cast<int>(tag));
+}
+
+static void fluid_compute_poses(t_fluid_compute* x) {
+    if (!x || !x->system) return;
+    for (const auto& p : x->system->body_poses()) {
+        t_atom a[8];
+        atom_setlong(a, p.tag);
+        const float v[7] = {p.x, p.y, p.z, p.qx, p.qy, p.qz, p.qw};
+        for (int i = 0; i < 7; ++i) atom_setfloat(a + 1 + i, v[i]);
+        fluid_compute_status(x, "pose", 8, a);
+    }
+}
+
 // well X Y Z STRENGTH RADIUS [SWIRL]  |  well off
 static void fluid_compute_well(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
     if (!x || !x->system) return;
@@ -639,6 +684,8 @@ static void fluid_compute_free(t_fluid_compute* x) {
     }
     delete x->system;
     x->system = nullptr;
+    delete x->parts;
+    x->parts = nullptr;
 }
 
 static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
@@ -646,6 +693,7 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     if (!x) return nullptr;
     x->system = nullptr;
     x->inst = nullptr;
+    x->parts = nullptr;
     x->matrix_name = gensym("fluid_positions");
     x->instances_on = 1;
     x->grid_on = 0;
@@ -659,7 +707,8 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
 
     x->system = new (std::nothrow) ParticleSystem(static_cast<std::uint32_t>(count));
     x->inst = new (std::nothrow) InstanceOutputs();
-    if (!x->system || !x->inst) {
+    x->parts = new (std::nothrow) std::vector<FluidProp>();
+    if (!x->system || !x->inst || !x->parts) {
         object_free(x);  // runs fluid_compute_free, which deletes whatever was allocated
         return nullptr;
     }
@@ -731,6 +780,10 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_ghost, "ghost", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_well, "well", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_prim, "prim", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_bodypart, "bodypart", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_bodymake, "bodymake", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_bodydrop, "bodydrop", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_poses, "poses", 0);
     class_register(CLASS_BOX, c);
     fluid_compute_class = c;
 }

@@ -5974,8 +5974,21 @@
             22.0
           ],
           "numinlets": 1,
-          "numoutlets": 103,
+          "numoutlets": 116,
           "outlettype": [
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
             "",
             "",
             "",
@@ -6080,7 +6093,7 @@
             "",
             ""
           ],
-          "text": "route fc dir shade sep u0 u1 u2 lk0 lk1 lk2 sf0 sf1 sf2 m0 m1 m2 g0 g1 g2 d0 d1 d2 isoT isoA isoL isoR isoGn isoB blendm isoD isoW mC0 mC1 mC2 mL0 mL1 mL2 mM0 mM1 mM2 mFill mSize mAg mFo mGr mPo mBo mCam mIso mN mScene mWhat mVal mEv eAt eLoop eOn eRec eClk cdist chgt cang cspin caim clens cshake cglide mObj mPlaced dx dz dlift dsize dyaw dpitch droll dspin dfall om0 om1 om2 om3 om4 om5 om6 om7 om8 om9 os0 os1 os2 os3 os4 os5 os6 os7 os8 os9 mInto fxdur fxamt g3"
+          "text": "route fc dir shade sep u0 u1 u2 lk0 lk1 lk2 sf0 sf1 sf2 m0 m1 m2 g0 g1 g2 d0 d1 d2 isoT isoA isoL isoR isoGn isoB blendm isoD isoW mC0 mC1 mC2 mL0 mL1 mL2 mM0 mM1 mM2 mFill mSize mAg mFo mGr mPo mBo mCam mIso mN mScene mWhat mVal mEv eAt eLoop eOn eRec eClk cdist chgt cang cspin caim clens cshake cglide mObj mPlaced dx dz dlift dsize dyaw dpitch droll dspin dfall om0 om1 om2 om3 om4 om5 om6 om7 om8 om9 os0 os1 os2 os3 os4 os5 os6 os7 os8 os9 mInto fxdur fxamt g3 dphys dweight dflip tx0 tx1 tx2 tx3 tx4 tx5 tx6 tx7 tx8 tx9"
         }
       },
       {
@@ -12271,7 +12284,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx0"
         }
       },
       {
@@ -12290,7 +12303,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx1"
         }
       },
       {
@@ -12309,7 +12322,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx2"
         }
       },
       {
@@ -12328,7 +12341,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx3"
         }
       },
       {
@@ -12347,7 +12360,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx4"
         }
       },
       {
@@ -12366,7 +12379,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx5"
         }
       },
       {
@@ -12385,7 +12398,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx6"
         }
       },
       {
@@ -12404,7 +12417,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx7"
         }
       },
       {
@@ -12423,7 +12436,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx8"
         }
       },
       {
@@ -12442,7 +12455,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0"
+          "text": "jit.gl.mesh multi_world @draw_mode triangles @auto_normals 0 @lighting_enable 1 @smooth_shading 1 @blend_enable 1 @depth_enable 1 @layer 12 @enable 0 @texture fc_tx9"
         }
       },
       {
@@ -14249,6 +14262,429 @@
           ],
           "text": "fx condense",
           "linecount": 1
+        }
+      },
+      {
+        "box": {
+          "id": "dphys",
+          "maxclass": "toggle",
+          "patching_rect": [
+            10.0,
+            646.0,
+            22.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            "int"
+          ],
+          "parameter_enable": 0,
+          "presentation": 1,
+          "presentation_rect": [
+            10.0,
+            646.0,
+            22.0,
+            22.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "h-dphys",
+          "maxclass": "comment",
+          "patching_rect": [
+            35.0,
+            648.0,
+            64.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "physical",
+          "presentation": 1,
+          "presentation_rect": [
+            35.0,
+            648.0,
+            64.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "fd_176",
+          "maxclass": "newobj",
+          "patching_rect": [
+            0.0,
+            670.0,
+            120.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend ctl dphys"
+        }
+      },
+      {
+        "box": {
+          "id": "h-dweight",
+          "maxclass": "comment",
+          "patching_rect": [
+            108.0,
+            648.0,
+            140.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "weight (under 1 floats)",
+          "presentation": 1,
+          "presentation_rect": [
+            108.0,
+            648.0,
+            140.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "dweight",
+          "maxclass": "flonum",
+          "patching_rect": [
+            250.0,
+            646.0,
+            52.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "bang"
+          ],
+          "parameter_enable": 0,
+          "presentation": 1,
+          "presentation_rect": [
+            250.0,
+            646.0,
+            52.0,
+            22.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "fd_177",
+          "maxclass": "newobj",
+          "patching_rect": [
+            0.0,
+            670.0,
+            120.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend ctl dweight"
+        }
+      },
+      {
+        "box": {
+          "id": "dflip",
+          "maxclass": "toggle",
+          "patching_rect": [
+            320.0,
+            646.0,
+            22.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            "int"
+          ],
+          "parameter_enable": 0,
+          "presentation": 1,
+          "presentation_rect": [
+            320.0,
+            646.0,
+            22.0,
+            22.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "h-dflip",
+          "maxclass": "comment",
+          "patching_rect": [
+            345.0,
+            648.0,
+            64.0,
+            20.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 0,
+          "text": "flip texture",
+          "presentation": 1,
+          "presentation_rect": [
+            345.0,
+            648.0,
+            90.0,
+            20.0
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "fd_178",
+          "maxclass": "newobj",
+          "patching_rect": [
+            0.0,
+            670.0,
+            120.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend ctl dflip"
+        }
+      },
+      {
+        "box": {
+          "id": "tx0",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3000.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx0 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx1",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3026.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx1 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx2",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3052.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx2 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx3",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3078.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx3 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx4",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3104.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx4 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx5",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3130.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx5 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx6",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3156.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx6 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx7",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3182.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx7 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx8",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3208.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx8 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "tx9",
+          "maxclass": "newobj",
+          "patching_rect": [
+            700.0,
+            3234.0,
+            300.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "jit.gl.texture multi_world @name fc_tx9 @rectangle 0"
+        }
+      },
+      {
+        "box": {
+          "id": "rpose",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3000.0,
+            70.0,
+            22.0
+          ],
+          "numinlets": 2,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            ""
+          ],
+          "text": "route pose"
+        }
+      },
+      {
+        "box": {
+          "id": "ppose",
+          "maxclass": "newobj",
+          "patching_rect": [
+            20.0,
+            3030.0,
+            90.0,
+            22.0
+          ],
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": [
+            ""
+          ],
+          "text": "prepend pose"
         }
       }
     ],
@@ -23077,6 +23513,270 @@
         "patchline": {
           "source": [
             "tm_175",
+            0
+          ],
+          "destination": [
+            "js",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            102
+          ],
+          "destination": [
+            "dphys",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "dphys",
+            0
+          ],
+          "destination": [
+            "fd_176",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "fd_176",
+            0
+          ],
+          "destination": [
+            "js",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            103
+          ],
+          "destination": [
+            "dweight",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "dweight",
+            0
+          ],
+          "destination": [
+            "fd_177",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "fd_177",
+            0
+          ],
+          "destination": [
+            "js",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            104
+          ],
+          "destination": [
+            "dflip",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "dflip",
+            0
+          ],
+          "destination": [
+            "fd_178",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "fd_178",
+            0
+          ],
+          "destination": [
+            "js",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            105
+          ],
+          "destination": [
+            "tx0",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            106
+          ],
+          "destination": [
+            "tx1",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            107
+          ],
+          "destination": [
+            "tx2",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            108
+          ],
+          "destination": [
+            "tx3",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            109
+          ],
+          "destination": [
+            "tx4",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            110
+          ],
+          "destination": [
+            "tx5",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            111
+          ],
+          "destination": [
+            "tx6",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            112
+          ],
+          "destination": [
+            "tx7",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            113
+          ],
+          "destination": [
+            "tx8",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rt",
+            114
+          ],
+          "destination": [
+            "tx9",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "fc",
+            5
+          ],
+          "destination": [
+            "rpose",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rpose",
+            0
+          ],
+          "destination": [
+            "ppose",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "ppose",
             0
           ],
           "destination": [

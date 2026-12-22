@@ -103,6 +103,12 @@ public:
     // if the size is invalid, the shape group does not exist, or the backend is not CPU.
     bool add_body_sphere(float radius, float x, float y, float z, float density_ratio, std::uint32_t shape = 0);
     bool add_body_box(float hx, float hy, float hz, float x, float y, float z, float density_ratio, std::uint32_t shape = 0);
+    // A body in the form of the solid of `parts` (given about the object's own origin, which starts
+    // at (x, y, z)). Nothing is drawn for it: the caller draws it from body_poses(), found by `tag`.
+    bool add_body_parts(const std::vector<FluidProp>& parts, float x, float y, float z, float density_ratio, int tag);
+    void remove_body(int tag);           // the other bodies carry on as they were
+    struct BodyPose { int tag; float x, y, z, qx, qy, qz, qw; };  // where each tagged object's origin is now
+    std::vector<BodyPose> body_poses() const;
     void clear_bodies();
     std::uint32_t body_count() const noexcept { return static_cast<std::uint32_t>(solver_->bodies().size()); }
     const std::vector<FluidBodyState>& bodies() const noexcept { return solver_->bodies(); }
@@ -147,7 +153,10 @@ private:
     FluidVec3 shape_scale_[kMaxShapes];
     FluidVec3 shape_offset_[kMaxShapes];
     std::vector<FluidInstance> instances_;
-    struct BodyVisual { std::uint32_t shape; float sx, sy, sz; FluidBodyDesc desc; };  // desc: to rebuild on a backend switch
+    struct BodyVisual {
+        std::uint32_t shape; float sx, sy, sz; FluidBodyDesc desc;
+        bool hidden = false; int tag = -1; FluidVec3 centre{0.0f, 0.0f, 0.0f};  // centre of mass from the object's origin
+    };  // desc: to rebuild on a backend switch
     std::vector<BodyVisual> body_visuals_;
     bool add_body_samples(std::vector<FluidVec3> samples, float sx, float sy, float sz, float x, float y, float z,
                           float density_ratio, std::uint32_t shape);

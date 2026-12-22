@@ -210,6 +210,7 @@ void ParticleSystem::build_instances(std::vector<InstanceGroup>& groups) {
     for (std::size_t b = 0; b < states.size() && b < body_visuals_.size(); ++b) {
         const FluidBodyState& st = states[b];
         const BodyVisual& v = body_visuals_[b];
+        if (v.hidden) continue;
         const std::uint32_t shape = std::min<std::uint32_t>(v.shape, shape_count_ - 1);
         InstanceGroup& g = groups[shape];
         float aa[4];
@@ -288,6 +289,86 @@ bool ParticleSystem::add_body_box(float hx, float hy, float hz, float x, float y
     auto samples = lattice_samples(hx, hy, hz, spacing, [](float, float, float) { return true; });
     if (samples.empty() || samples.size() > kFluidMaxBodySamples) return false;
     return add_body_samples(std::move(samples), hx, hy, hz, x, y, z, density_ratio, shape);
+}
+
+bool ParticleSystem::add_body_parts(const std::vector<FluidProp>& parts, float x, float y, float z, float density_ratio,
+                                    int tag) {
+    if (parts.empty() || tag < 0 || !std::isfinite(x + y + z + density_ratio)) return false;
+    const float spacing = solver_->config().particle_spacing;
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    for (const FluidProp& p : parts) {
+        const float c[3] = {p.cx, p.cy, p.cz}, r = fluid_prop_bound(p);
+        if (!std::isfinite(r + p.cx + p.cy + p.cz) || r > 4.0f) return false;
+        for (int a = 0; a < 3; ++a) { lo[a] = std::min(lo[a], c[a] - r); hi[a] = std::max(hi[a], c[a] + r); }
+    }
+    // Lattice cells whose centre is inside a part, or close enough that thin walls still get samples.
+    std::vector<FluidVec3> samples;
+    const long first[3] = {std::lround(std::floor(lo[0] / spacing)), std::lround(std::floor(lo[1] / spacing)),
+                           std::lround(std::floor(lo[2] / spacing))};
+    const long last[3] = {std::lround(std::ceil(hi[0] / spacing)), std::lround(std::ceil(hi[1] / spacing)),
+                          std::lround(std::ceil(hi[2] / spacing))};
+    for (long k = first[2]; k <= last[2]; ++k)
+        for (long j = first[1]; j <= last[1]; ++j)
+            for (long i = first[0]; i <= last[0]; ++i) {
+                const FluidVec3 at{(static_cast<float>(i) + 0.5f) * spacing, (static_cast<float>(j) + 0.5f) * spacing,
+                                   (static_cast<float>(k) + 0.5f) * spacing};
+                for (const FluidProp& p : parts)
+                    if (fluid_prop_distance(p, at.x, at.y, at.z) <= 0.25f * spacing) { samples.push_back(at); break; }
+                if (samples.size() > 4000) return false;  // far more than the box holds comfortably
+            }
+    if (samples.empty())
+        for (const FluidProp& p : parts) samples.push_back({p.cx, p.cy, p.cz});
+    FluidVec3 centre{0.0f, 0.0f, 0.0f};
+    for (const FluidVec3& s : samples) { centre.x += s.x; centre.y += s.y; centre.z += s.z; }
+    const float n = static_cast<float>(samples.size());
+    centre = {centre.x / n, centre.y / n, centre.z / n};
+    for (FluidVec3& s : samples) { s.x -= centre.x; s.y -= centre.y; s.z -= centre.z; }
+    if (!add_body_samples(std::move(samples), 1.0f, 1.0f, 1.0f, x + centre.x, y + centre.y, z + centre.z, density_ratio, 0))
+        return false;
+    BodyVisual& v = body_visuals_.back();
+    v.hidden = true; v.tag = tag; v.centre = centre;
+    return true;
+}
+
+void ParticleSystem::remove_body(int tag) {
+    const std::vector<FluidBodyState> states = solver_->bodies();
+    std::vector<BodyVisual> keep;
+    std::vector<FluidBodyState> at;
+    bool found = false;
+    for (std::size_t b = 0; b < states.size() && b < body_visuals_.size(); ++b) {
+        if (body_visuals_[b].tag == tag && tag >= 0) found = true;
+        else { keep.push_back(body_visuals_[b]); at.push_back(states[b]); }
+    }
+    if (!found) return;
+    solver_->clear_bodies();
+    body_visuals_.clear();
+    for (std::size_t b = 0; b < keep.size(); ++b) {
+        FluidBodyDesc d = keep[b].desc;
+        const FluidBodyState& st = at[b];
+        d.position = {st.px, st.py, st.pz};
+        d.velocity = {st.vx, st.vy, st.vz};
+        d.omega = {st.wx, st.wy, st.wz};
+        d.qx = st.qx; d.qy = st.qy; d.qz = st.qz; d.qw = st.qw;
+        if (solver_->add_body(d)) body_visuals_.push_back(keep[b]);
+    }
+    refresh_positions();
+}
+
+std::vector<ParticleSystem::BodyPose> ParticleSystem::body_poses() const {
+    std::vector<BodyPose> out;
+    const auto& states = solver_->bodies();
+    for (std::size_t b = 0; b < states.size() && b < body_visuals_.size(); ++b) {
+        const BodyVisual& v = body_visuals_[b];
+        if (v.tag < 0) continue;
+        const FluidBodyState& st = states[b];
+        const FluidVec3 o{-v.centre.x, -v.centre.y, -v.centre.z};
+        const float ux = st.qx, uy = st.qy, uz = st.qz, w = st.qw;
+        const float cx = uy * o.z - uz * o.y, cy = uz * o.x - ux * o.z, cz = ux * o.y - uy * o.x;
+        const float dx = uy * cz - uz * cy, dy = uz * cx - ux * cz, dz = ux * cy - uy * cx;
+        out.push_back({v.tag, st.px + o.x + 2.0f * (w * cx + dx), st.py + o.y + 2.0f * (w * cy + dy),
+                       st.pz + o.z + 2.0f * (w * cz + dz), ux, uy, uz, w});
+    }
+    return out;
 }
 
 void ParticleSystem::clear_bodies() {
