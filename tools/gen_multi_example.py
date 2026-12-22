@@ -145,7 +145,7 @@ obj("lb3", "loadbang", 800, 1672, 60); msg("ex0", "0.9", 870, 1672, 34); msg("sh
 wire("lb3", 0, "ex0", 0); wire("ex0", 0, "expo", 0); wire("lb3", 0, "sh0", 0); wire("sh0", 0, "shin", 0)
 
 # --- isosurface of the whole fluid, with blending options ------------------------------------------
-X, Y = 1210, 1340
+X, Y = 1210, 1305
 com("c-is", "8. isosurface: one mesh around all the fluids", X, Y, 330)
 box("isoT", "toggle", None, [X, Y + 26, 24, 24], 1, 1, ["int"], parameter_enable=0)
 com("c-isT", "show", X + 28, Y + 28, 40)
