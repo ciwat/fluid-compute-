@@ -48,7 +48,8 @@ DESTS = (["fc", "dir", "shade", "sep"] + [f"{p}{k}" for p in ("u", "lk", "sf", "
          + ["mWhat", "mVal", "mEv", "eAt", "eLoop", "eOn", "eRec", "eClk"]
          + ["cdist", "chgt", "cang", "cspin", "caim", "clens", "cshake", "cglide"]
          + ["mObj", "mPlaced", "dx", "dz", "dlift", "dsize", "dyaw", "dpitch", "droll", "dspin", "dfall"]
-         + [f"o{c}{k}" for c in "ms" for k in range(10)])
+         + [f"o{c}{k}" for c in "ms" for k in range(10)]
+         + ["mInto", "fxdur", "fxamt", "g3"])
 obj("js", "js fc_builder.js", 20, 760, 130, 1, 1)
 obj("rt", "route " + " ".join(DESTS), 20, 800, 1800, 1, len(DESTS) + 1)
 wire("js", 0, "rt", 0)
@@ -238,6 +239,30 @@ label("h-pl", "placed", 246, 616, 50); menu("mPlaced", "placed", 298, 614, 190)
 prop_button("move to these values", "move", 494, 614, 130); prop_button("remove", "remove", 630, 614, 60)
 prop_button("clear all", "clear", 696, 614, 60)
 label("h-opacity", "object opacity", 880, 560, 90); num("opacity", 0, 0); new("opacity", 880, 580, 55); feed("opacity", "opacity")
+
+# --- the vapour fluid and the moved body groups (fill the sixth shape group) -----------------------------
+m.lines[:] = [l for l in m.lines if not (l["patchline"]["source"][0] in ("r0", "r1", "r2") and l["patchline"]["destination"][0] in ("bm0", "bm1"))]
+for r in range(3):
+    B[f"r{r}"].update(text="route 0 1 2 3 4 5", numoutlets=7, outlettype=[""] * 7)
+obj("g3", "jit.gl.gridshape multi_world @name shape_gas @shape sphere @dim 6 5 @automatic 0 @lighting_enable 0 @blend_enable 1 @color 0.85 0.92 1. 0.3", 20, 2900, 640, 1, 2)
+obj("m3", "jit.gl.multiple multi_world 3 @targetname shape_gas @glparams position rotate scale @blend_enable 1 @depth_enable 0 @layer 8", 20, 2930, 560, 3, 2)
+wire("rt", DESTS.index("g3"), "g3", 0)
+for r in range(3):
+    wire(f"r{r}", 3, "m3", r); wire(f"r{r}", 4, "bm0", r); wire(f"r{r}", 5, "bm1", r)
+
+# --- panel: dissolving -----------------------------------------------------------------------------------
+label("h-fx", "DISSOLVE the placed object", 990, 540, 190)
+label("h-mInto", "melt into", 990, 560, 70); menu("mInto", "into", 990, 580, 90)
+number("fxdur", "fxdur", "over (s)", 1086, 560, 62); number("fxamt", "fxamt", "particles", 1150, 560, 70)
+
+
+def fx_button(text, cmd, x, y, w):
+    b = nid("tb"); box(b, "textbutton", text, [0, 0, w, 22], 1, 3, ["", "", "int"], parameter_enable=0); new(b, x, y, w)
+    i = nid("tm"); msg(i, f"fx {cmd}", x, 2960, 90)
+    wire(b, 0, i, 0); wire(i, 0, "js", 0)
+
+
+fx_button("melt", "melt", 990, 614, 60); fx_button("evaporate", "evaporate", 1056, 614, 80); fx_button("condense", "condense", 1142, 614, 80)
 
 panel = m.patch["patcher"]
 panel["openinpresentation"] = 1

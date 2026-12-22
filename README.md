@@ -330,3 +330,16 @@ and up to 48 boxes around its surface collide. Objects are saved with the scene 
 removed from the timeline. Limit 10 objects, 96 parts. Needs the external with the `prim` message and
 `fc_props.js` next to the patch. In liquid-surface mode objects are drawn over the liquid, so lower
 `object opacity` to see what is under it.
+
+## Dissolving objects (scene builder)
+
+Pick a dropped object under `placed`, then:
+
+- `melt`: it slumps and shrinks while pouring out as fluid A, B or C (`melt into`).
+- `evaporate`: it shrinks in place and gives off a light vapour that rises.
+- `condense`: the vapour takes on weight and rains back down.
+
+`over (s)` sets how long it takes and `particles` how much it releases. The particle count is fixed, so
+released particles are taken from those already in the scene. All three can be recorded on the timeline.
+Only dropped objects dissolve; the floating rigid bodies do not. The vapour is left out of the surface
+render until it condenses.

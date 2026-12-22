@@ -254,9 +254,11 @@ function build(t, loaded) {
 function restingY(b, t) { return FLOOR - b.low + t.lift; }
 
 // the 24 numbers of each "prim" message, for an object at `origin` turned `angle` about its spin axis
-function prims(b, origin, angle, velocity) {
+// `s` shrinks the whole object about its origin (1 = as built)
+function prims(b, origin, angle, velocity, s) {
     var out = [], i, turn = qaxis(b.axis, angle);
-    var piv = [origin[0] + b.pivot[0], origin[1] + b.pivot[1], origin[2] + b.pivot[2]];
+    if (s === undefined) s = 1;
+    var piv = [origin[0] + s * b.pivot[0], origin[1] + s * b.pivot[1], origin[2] + s * b.pivot[2]];
     for (i = 0; i < b.parts.length; i++) {
         var p = b.parts[i], pos = p.pos, q = p.q;
         if (p.spin) {
@@ -265,8 +267,9 @@ function prims(b, origin, angle, velocity) {
             q = qmul(turn, q);
         }
         var w = p.spin ? b.rate : 0;
-        out.push([p.t, origin[0] + pos[0], origin[1] + pos[1], origin[2] + pos[2], q[0], q[1], q[2], q[3],
-                  p.d[0], p.d[1], p.d[2], p.th, b.axis[0] * w, b.axis[1] * w, b.axis[2] * w, piv[0], piv[1], piv[2],
+        function sz(v) { return s === 1 ? v : Math.max(v * s, v > 0 ? 0.04 : 0); }
+        out.push([p.t, origin[0] + s * pos[0], origin[1] + s * pos[1], origin[2] + s * pos[2], q[0], q[1], q[2], q[3],
+                  sz(p.d[0]), sz(p.d[1]), sz(p.d[2]), sz(p.th), b.axis[0] * w, b.axis[1] * w, b.axis[2] * w, piv[0], piv[1], piv[2],
                   p.pull, p.swirl, velocity[0], velocity[1], velocity[2]]);
     }
     return out;

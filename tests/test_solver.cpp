@@ -1110,6 +1110,20 @@ static void test_multifluid() {
     CHECK(one.size() == 1 && one[0].count() == 600, "back to one fluid");
 }
 
+static void test_vapour_has_no_surface() {
+    ParticleSystem p(512);
+    p.set_phase_count(4, 1);                       // everything is dealt to phase 0
+    p.set_phase(3, 0.45f, 1.0f, 1.0f, -0.35f);
+    std::vector<float> liquid, mixed;
+    CHECK(p.build_density_grid(24, 24, 24, liquid), "grid should build");
+    p.set_phase(0, 1.0f, 1.0f, 1.0f, -0.35f);      // now the dealt fluid is the rising one
+    CHECK(p.build_density_grid(24, 24, 24, mixed), "grid should build");
+    float a = 0.0f, b = 0.0f;
+    for (float v : liquid) a += v;
+    for (float v : mixed) b += v;
+    CHECK(a > 1.0f && b == 0.0f, "rising fluid must be left out of the surface (liquid %f, rising %f)", a, b);
+}
+
 static void test_vapour_phase() {
     std::printf("vapour phase\n");
     ParticleSystem ps(3000);
@@ -1175,6 +1189,7 @@ int main() {
     test_ghosts_and_well();
     test_multifluid();
     test_vapour_phase();
+    test_vapour_has_no_surface();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

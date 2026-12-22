@@ -534,7 +534,21 @@ bool ParticleSystem::build_density_grid(int nx, int ny, int nz, std::vector<floa
     spec.hi = own ? grid_hi_ : config().bounds_max;
     spec.spacing = config().particle_spacing;
     spec.radius_factor = grid_radius_;
-    return fluid_density_grid(positions_.data(), positions_.size(), spec, out);
+
+    // A fluid that rises (gravity below zero) is a vapour: it has no liquid surface.
+    const FluidSPHConfig& cfg = config();
+    std::uint32_t rising = 0;
+    for (std::uint32_t k = 0; k < cfg.phase_count && k < kFluidMaxPhases; ++k)
+        if (cfg.phase_count > 1 && cfg.phases[k].gravity < 0.0f) rising |= 1u << k;
+    if (!rising) return fluid_density_grid(positions_.data(), positions_.size(), spec, out);
+
+    std::vector<FluidInstance> instances;
+    solver_->download_instances(instances);  // carries each particle's phase, current on either backend
+    std::vector<FluidVec3> liquid;
+    liquid.reserve(positions_.size());
+    for (std::size_t i = 0; i < positions_.size(); ++i)
+        if (i >= instances.size() || !(rising >> fluid_phase_of(instances[i].flags) & 1u)) liquid.push_back(positions_[i]);
+    return fluid_density_grid(liquid.data(), liquid.size(), spec, out);
 }
 
 void ParticleSystem::set_bounds(float minimum, float maximum) {
