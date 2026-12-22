@@ -40,7 +40,7 @@ com("c-rodup", "click if the rod lies flat", 1560, 632, 180)
 WF = "@poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
 for i, (name, shape, color) in enumerate((("bsphere", "sphere", "1. 0.45 0.1 1."), ("bbox", "cube", "0.3 1. 0.4 1."))):
     y = 700 + 30 * i
-    obj(f"bm{i}", f"jit.gl.multiple multi_world @targetname {name}_c @glparams position rotate scale {WF}", 1210, y, 580, 3, 2)
+    obj(f"bm{i}", f"jit.gl.multiple multi_world 3 @targetname {name}_c @glparams position rotate scale {WF}", 1210, y, 580, 3, 2)
     obj(f"bg{i}", f"jit.gl.gridshape multi_world @name {name}_c @shape {shape} @dim 14 10 @automatic 0 {WF} @color {color}", 1800, y, 600, 1, 2)
     for r in range(3):
         wire(f"r{r}", 3 + i, f"bm{i}", r)

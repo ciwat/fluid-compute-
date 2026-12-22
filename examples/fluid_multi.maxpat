@@ -5843,7 +5843,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname shape_A @glparams position rotate scale"
+          "text": "jit.gl.multiple multi_world 3 @targetname shape_A @glparams position rotate scale"
         }
       },
       {
@@ -6042,7 +6042,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname shape_B @glparams position rotate scale"
+          "text": "jit.gl.multiple multi_world 3 @targetname shape_B @glparams position rotate scale"
         }
       },
       {
@@ -6241,7 +6241,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname shape_C @glparams position rotate scale"
+          "text": "jit.gl.multiple multi_world 3 @targetname shape_C @glparams position rotate scale"
         }
       },
       {

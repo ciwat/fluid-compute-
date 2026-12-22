@@ -311,7 +311,7 @@
       470,
       22
      ],
-     "text": "jit.gl.multiple fluid_world @targetname duck @glparams position rotate scale",
+     "text": "jit.gl.multiple fluid_world 3 @targetname duck @glparams position rotate scale",
      "outlettype": [
       "",
       ""
@@ -953,7 +953,7 @@
       520,
       22
      ],
-     "text": "jit.gl.multiple fluid_world @targetname body @glparams position rotate scale"
+     "text": "jit.gl.multiple fluid_world 3 @targetname body @glparams position rotate scale"
     }
    },
    {

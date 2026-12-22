@@ -349,7 +349,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_o @targetname duck @glparams position rotate scale"
+     "text": "jit.gl.multiple fcs_o 3 @targetname duck @glparams position rotate scale"
     }
    },
    {

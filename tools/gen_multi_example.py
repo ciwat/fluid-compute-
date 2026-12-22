@@ -275,7 +275,7 @@ MODELS = [("A", "sphere", "1. 0.82 0.1 1."), ("B", "sphere", "0.2 0.55 1. 1."), 
 for k, (name, shape, color) in enumerate(MODELS):
     y = 865 + 92 * k
     com(f"mn{k}", f"fluid {name}", 20, y, 55)
-    obj(f"m{k}", f"jit.gl.multiple multi_world @targetname shape_{name} @glparams position rotate scale", 80, y, 460, 3, 2)
+    obj(f"m{k}", f"jit.gl.multiple multi_world 3 @targetname shape_{name} @glparams position rotate scale", 80, y, 460, 3, 2)
     obj(f"g{k}", f"jit.gl.gridshape multi_world @name shape_{name} @shape {shape} @dim 10 10 @automatic 0 @lighting_enable 1 @color {color}", 550, y, 640, 1, 2)
     obj(f"d{k}", f"jit.gl.model multi_world @name model_{name} @automatic 0 @lighting_enable 1", 550, y + 28, 480, 1, 2)
     button(f"o{k}", 80, y + 28); com(f"oc{k}", "load model", 108, y + 30, 70)

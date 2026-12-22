@@ -4670,7 +4670,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname shape_A @glparams position rotate scale"
+          "text": "jit.gl.multiple multi_world 3 @targetname shape_A @glparams position rotate scale"
         }
       },
       {
@@ -4869,7 +4869,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname shape_B @glparams position rotate scale"
+          "text": "jit.gl.multiple multi_world 3 @targetname shape_B @glparams position rotate scale"
         }
       },
       {
@@ -5068,7 +5068,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname shape_C @glparams position rotate scale"
+          "text": "jit.gl.multiple multi_world 3 @targetname shape_C @glparams position rotate scale"
         }
       },
       {
@@ -5403,7 +5403,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname bsphere_c @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
+          "text": "jit.gl.multiple multi_world 3 @targetname bsphere_c @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
         }
       },
       {
@@ -5441,7 +5441,7 @@
             "",
             ""
           ],
-          "text": "jit.gl.multiple multi_world @targetname bbox_c @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
+          "text": "jit.gl.multiple multi_world 3 @targetname bbox_c @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
         }
       },
       {

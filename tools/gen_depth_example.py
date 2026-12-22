@@ -215,7 +215,7 @@ obj("shO", "jit.gl.shader fcd_o @name fcd_sh_o @file fc_depth_mesh.jxs", [20, 43
 obj("mesh", "jit.gl.mesh fcd_p @draw_mode points @point_mode user_shader @shader fcd_sh_p @depth_enable 1 @blend_enable 0", [20, 305, 520, 22], 2, 2, ["jit_matrix", ""])
 obj("camP", "jit.gl.camera fcd_p @position 0. 0. 9. @lookat 0. -1. 0.", [560, 245, 330, 22], 1, 2)
 obj("camO", "jit.gl.camera fcd_o @position 0. 0. 9. @lookat 0. -1. 0.", [560, 400, 330, 22], 1, 2)
-obj("mult", "jit.gl.multiple fcd_o @targetname duck @glparams position rotate scale", [20, 460, 470, 22], 3, 2)
+obj("mult", "jit.gl.multiple fcd_o 3 @targetname duck @glparams position rotate scale", [20, 460, 470, 22], 3, 2)
 obj("shape", "jit.gl.gridshape fcd_o @name duck @shape cone @dim 16 16 @automatic 0 @shader fcd_sh_o", [20, 490, 470, 22], 1, 2, ["jit_matrix", ""])
 com("c-cam", "Both cameras must have the same pose and fov. Send camera changes to both with the message boxes below.", [560, 270, 520, 34])
 msg("cam-a", "position 0. 0. 9., lookat 0. -1. 0.", [560, 355, 220, 22])

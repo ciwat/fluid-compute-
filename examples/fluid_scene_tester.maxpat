@@ -349,7 +349,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
+     "text": "jit.gl.multiple fcs_o 3 @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
     }
    },
    {
@@ -1085,7 +1085,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_world @targetname duck_vis @glparams position rotate scale"
+     "text": "jit.gl.multiple fcs_world 3 @targetname duck_vis @glparams position rotate scale"
     }
    },
    {
@@ -1230,7 +1230,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_world @targetname bsphere_vis @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
+     "text": "jit.gl.multiple fcs_world 3 @targetname bsphere_vis @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
     }
    },
    {
@@ -1268,7 +1268,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_world @targetname bbox_vis @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
+     "text": "jit.gl.multiple fcs_world 3 @targetname bbox_vis @glparams position rotate scale @poly_mode 1 1 @lighting_enable 0 @depth_enable 0 @layer 20"
     }
    },
    {
@@ -1306,7 +1306,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_o @targetname bsphere_d @glparams position rotate scale @shader fcs_sh_o"
+     "text": "jit.gl.multiple fcs_o 3 @targetname bsphere_d @glparams position rotate scale @shader fcs_sh_o"
     }
    },
    {
@@ -1344,7 +1344,7 @@
       "",
       ""
      ],
-     "text": "jit.gl.multiple fcs_o @targetname bbox_d @glparams position rotate scale @shader fcs_sh_o"
+     "text": "jit.gl.multiple fcs_o 3 @targetname bbox_d @glparams position rotate scale @shader fcs_sh_o"
     }
    },
    {

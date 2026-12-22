@@ -34,7 +34,7 @@ for b in g.boxes:
     elif bx["id"] == "setup":
         bx["text"] = SETUP
     elif bx["id"] == "mult":      # object depth: ducks, with the depth shader on the multiple itself
-        bx["text"] = "jit.gl.multiple fcs_o @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
+        bx["text"] = "jit.gl.multiple fcs_o 3 @targetname duck_depth @glparams position rotate scale @shader fcs_sh_o"
     elif bx["id"] == "shape":
         bx["text"] = "jit.gl.model fcs_o @name duck_depth @automatic 0 @material_mode 0 @shader fcs_sh_o"
         bx["outlettype"] = ["jit_matrix", ""]
@@ -59,7 +59,7 @@ obj("rrot", "route 0 1 2", [130, Y, 90, 22], 1, 4, [""] * 4)
 obj("rscl", "route 0 1 2", [240, Y, 90, 22], 1, 4, [""] * 4)
 wire("fc", 1, "rpos", 0); wire("fc", 2, "rrot", 0); wire("fc", 3, "rscl", 0)
 
-MULT = "jit.gl.multiple {ctx} @targetname {t} @glparams position rotate scale"
+MULT = "jit.gl.multiple {ctx} 3 @targetname {t} @glparams position rotate scale"
 Y += 30
 # group 0: ducks
 obj("duckM", MULT.format(ctx=W, t="duck_vis"), [20, Y, 430, 22], 3, 2)
@@ -83,10 +83,10 @@ obj("bbM", MULT.format(ctx=W, t="bbox_vis") + " " + WF, [20, Y, 560, 22], 3, 2)
 obj("bbV", f"jit.gl.gridshape {W} @name bbox_vis @shape cube @dim 4 4 @automatic 0 {WF} @color 0.3 1. 0.4 1.", [590, Y, 620, 22], 1, 2, ["jit_matrix", ""])
 Y += 28
 # depth copies of the bodies (solid, with the depth shader)
-obj("bsD", "jit.gl.multiple fcs_o @targetname bsphere_d @glparams position rotate scale @shader fcs_sh_o", [20, Y, 560, 22], 3, 2)
+obj("bsD", "jit.gl.multiple fcs_o 3 @targetname bsphere_d @glparams position rotate scale @shader fcs_sh_o", [20, Y, 560, 22], 3, 2)
 obj("bsDs", "jit.gl.gridshape fcs_o @name bsphere_d @shape sphere @dim 20 14 @automatic 0 @shader fcs_sh_o", [590, Y, 620, 22], 1, 2, ["jit_matrix", ""])
 Y += 28
-obj("bbD", "jit.gl.multiple fcs_o @targetname bbox_d @glparams position rotate scale @shader fcs_sh_o", [20, Y, 560, 22], 3, 2)
+obj("bbD", "jit.gl.multiple fcs_o 3 @targetname bbox_d @glparams position rotate scale @shader fcs_sh_o", [20, Y, 560, 22], 3, 2)
 obj("bbDs", "jit.gl.gridshape fcs_o @name bbox_d @shape cube @dim 4 4 @automatic 0 @shader fcs_sh_o", [590, Y, 620, 22], 1, 2, ["jit_matrix", ""])
 for r, inlet in (("rpos", 0), ("rrot", 1), ("rscl", 2)):
     for m in ("duckM", "mult"):

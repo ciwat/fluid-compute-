@@ -20,7 +20,7 @@ for tag, x, attr in (("p", 20, "position_matrix"), ("s", 480, "scale_matrix")):
     box("a" + tag, "prepend " + attr, x, 180, 140)
     wire("m" + tag, 0, "r" + tag); wire("r" + tag, 0, "a" + tag); wire("a" + tag, 0, "mult")
     wire("set" + tag, 0, "m" + tag); wire("lb", 0, "set" + tag)
-box("mult", "jit.gl.multiple fct_world @targetname cone @glparams position scale", 20, 220, 420, 2, 2)
+box("mult", "jit.gl.multiple fct_world 2 @targetname cone @glparams position scale", 20, 220, 420, 2, 2)
 box("cone", "jit.gl.gridshape fct_world @name cone @shape cone @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", 20, 255, 560, 1, 2)
 box("duck", "jit.gl.model fct_world @name duck @automatic 0 @lighting_enable 1 @color 1. 0.85 0.15 1.", 20, 290, 500, 1, 2)
 box("read", "read duck.dae", 540, 290, 90, 2, 1, "message")

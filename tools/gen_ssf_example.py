@@ -212,7 +212,7 @@ obj("nodeT", NODE.format(n="fcs_t", w=320, h=180, e="0. 0. 0. 0.", d=0), [20, 46
 obj("shP", "jit.gl.shader fcs_p @name fcs_sh_p @file fc_depth_points.jxs", [20, 198, 380, 22], 1, 2)
 obj("meshP", "jit.gl.mesh fcs_p @draw_mode points @point_mode user_shader @shader fcs_sh_p @depth_enable 1 @blend_enable 0", [20, 226, 560, 22], 2, 2, ["jit_matrix", ""])
 obj("shO", "jit.gl.shader fcs_o @name fcs_sh_o @file fc_depth_mesh.jxs", [20, 358, 380, 22], 1, 2)
-obj("mult", "jit.gl.multiple fcs_o @targetname duck @glparams position rotate scale", [20, 386, 470, 22], 3, 2)
+obj("mult", "jit.gl.multiple fcs_o 3 @targetname duck @glparams position rotate scale", [20, 386, 470, 22], 3, 2)
 obj("shape", "jit.gl.gridshape fcs_o @name duck @shape cone @dim 16 16 @automatic 0 @shader fcs_sh_o", [20, 414, 560, 22], 1, 2, ["jit_matrix", ""])
 obj("shT", "jit.gl.shader fcs_t @name fcs_sh_t @file fc_thick_points.jxs", [20, 488, 380, 22], 1, 2)
 obj("meshT", "jit.gl.mesh fcs_t @draw_mode points @point_mode user_shader @shader fcs_sh_t @depth_enable 0 @blend_enable 1 @blend_mode 1 1", [20, 516, 600, 22], 2, 2, ["jit_matrix", ""])

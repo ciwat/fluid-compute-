@@ -222,7 +222,7 @@
     "box": {
      "id": "mult",
      "maxclass": "newobj",
-     "text": "jit.gl.multiple fct_world @targetname cone @glparams position scale",
+     "text": "jit.gl.multiple fct_world 2 @targetname cone @glparams position scale",
      "patching_rect": [
       20,
       220,
