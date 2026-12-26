@@ -29,6 +29,7 @@ Open `examples/fluid_objects.maxpat` for a working setup: a particle cloud plus 
 | 3 | instance scales |
 | 4 | `jit_matrix NAME`: density field for a surface mesher, when `grid 1` (see Surface field) |
 | 5 | status messages |
+| 6 | `jit_matrix NAME`: the fluid's surface as triangles for `jit.gl.mesh`, when `mesh 1` (see Terrain and surface mesh) |
 
 Outlets 1 to 3 send matrices the object owns and names itself, so you do not create them. Wire them to `jit.gl.multiple ... @glparams position rotate scale` (inlets 0, 1, 2). With one shape each outlet sends `jit_matrix NAME`; with `shapes N` each sends `K jit_matrix NAME` for K = 0..N-1, so put `[route 0 1 2 ...]` after each outlet and give every shape its own `jit.gl.multiple`. An empty shape group sends a single zero-scale instance, because a Jitter matrix cannot have zero cells.
 
@@ -61,6 +62,14 @@ jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 | `grid 0` / `grid 1` | switch the density-field outlet off (default) or on |
 | `gridsize NX NY NZ` | density-field resolution, 2 to 256 per axis (default 32 32 32) |
 | `gridrange LO HI` | cube the density field covers; equal values (the default) follow `bounds` |
+| `terrain MATRIX X0 Z0 STEP` / `terrain off` | uneven ground, copied from a 2D one-plane float32 matrix of heights |
+| `pool X Z LEVEL` / `pool off` | replace the particles by still fluid in the hollow around X Z, filled up to LEVEL |
+| `mesh 0` / `mesh 1` | switch the surface mesh off (default) or on |
+| `meshbox X0 Y0 Z0 CELL NX NY NZ [MAX]` | where the surface is looked for, the cell size, and the most triangles (default 8000) |
+| `meshshape RADIUS ISO DROP` | smoothing radius in spacings (2), level of the surface (0.5), size of lone drops (0.45) |
+| `meshgrain AMOUNT LENGTH` | lets the texture coordinate wander by AMOUNT (0 to 0.2) there and back within LENGTH, so that a pure fluid shows a patch of texture instead of one flat colour |
+| `glow G0 [G1 G2 G3]` | light each fluid adds to its own surface |
+| `bench N` | run N steps, waiting for the GPU each time; status outlet: `bench_ms`, the mean |
 | `dt SECONDS` | frame time, clamped to 0 to 0.02 (default 1/120) |
 | `backend cpu` / `backend gpu` | switch solver, keeping particles. `gpu` that cannot start reports the reason and stays on the current backend |
 | `param NAME VALUE` | tune the solver, see below |
@@ -187,6 +196,30 @@ bodies aside on both backends; `prim off` removes them all.
 - Velocity is clamped to `sound_speed` as a safety net; non-finite particle state is reset instead of poisoning the sim.
 - Box collisions only; no boundary particles yet.
 
+## Terrain and surface mesh
+
+`terrain` gives the fluid a floor of any height-map shape instead of the box: hollows, slopes, craters, river beds.
+Cell (i, k) of the matrix is the height at (X0 + i STEP, Z0 + k STEP), in the fluid's own units. Beyond its edge the
+ground continues at the edge's height. Overhangs are not possible (use `prim` for those).
+
+- The ground pushes back like the walls do (density and force of the missing half of the kernel, along the slope), and
+  also holds on to the fluid, so a pool comes to rest. Rigid bodies collide with it too.
+- `pool X Z LEVEL` fills the hollow from (X, Z) outwards, except where a `prim` stands. The status outlet answers `pool PARTICLES OVERFLOW`;
+  OVERFLOW 1 means the fluid reaches the edge of the terrain at that level. `reset` fills the pool again.
+- Hollows with slopes below about 45 degrees work best. A cell of ground should not be smaller than a particle's
+  spacing: finer detail is not felt.
+
+`mesh 1` turns the particles into one surface of triangles (surface nets), so nothing has to be drawn as an object. With
+`backend gpu` this happens in three compute passes, and only the finished triangles are copied to the CPU, one or two
+frames later, without waiting. Positions are then only copied if something asks for them, so also send `matrix none`
+and `instances 0`.
+
+Each vertex has 12 planes: position (3), texture coordinate (2), normal (3), colour (4). The texture coordinate is the
+mixture at that point (u = share of fluid 1 + share of fluid 3, v = share of fluid 2 + share of fluid 3), so a
+picture with one fluid's colour in each corner colours every blend. Colour is the glow. Fluids whose gravity is below 0
+(vapours) get no surface. Lone particles become small tetrahedra. The matrix keeps its size while the number of triangles
+varies; the unused ones have no area. The status outlet says `triangles N`.
+
 ## Tests
 
 The solver builds without the Max SDK:
@@ -205,6 +238,10 @@ Rigid-body tests cover ballistic flight, a torque-free tumble (angular momentum 
 
 `hlsl_emulation_tests` run the real `source/fluid_kernels.hlsl` on the CPU through `tests/hlsl_shim.h` and compare density, trajectories, stats, object spin (including a change of rotation axis), buoyant objects, the wall terms and instance records with the CPU solver (no GPU needed).
 
+Terrain tests check the distance to a slope, that a hollow holds its pool level, and refilling. Mesh tests check that the surface is closed, faces outwards, sits at the pool's level and reaches the shore, and that the kernels give the same triangles as the CPU.
+
+`gpu_tests` also runs on Linux without a GPU: cross-compile it (`python3 -m ziglang c++ -target x86_64-windows-gnu`), and run it in Wine with DXVK's `d3d11.dll` and `dxgi.dll`, Microsoft's `d3dcompiler_47.dll` and Mesa's software Vulkan driver.
+
 On Windows, `gpu_tests` runs the real D3D11 backend against the CPU solver. It uses WARP by default; pass `--hardware` to use the GPU, and set `REQUIRE_GPU=1` to make a missing device a failure instead of a skip.
 
 After editing `fluid_kernels.hlsl`, regenerate the embedded copy: `python3 tools/embed_hlsl.py` (CI fails if it is stale).
@@ -221,7 +258,7 @@ A GitHub Actions workflow runs the portable tests on Ubuntu (also checking the g
 4. Coarse occupancy field and radial influence for rendering.
 5. Boundary particles and better free-surface handling.
 6. Rigid bodies: done on both backends. Still open: bodies that rest and roll properly on the floor, and body-body collisions (bodies only meet through the fluid between them).
-7. Surface mesh: if `jit.gl.isosurf` cannot take the density field, mesh it in the external (marching tetrahedra into a `jit.gl.mesh` matrix) or move to the screen-space fluid kernel from the design brief.
+7. Surface mesh: done on both backends (`mesh 1`), awaiting a test in Max.
 
 ## Instancing check and threading
 

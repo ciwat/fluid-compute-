@@ -35,6 +35,16 @@ constexpr float kFluidMaxDensityRatio = 20.0f;
 //   force factor:     integral of the spiky gradient along the wall normal, 1.5/h at the wall, 0 at d >= h
 float fluid_wall_density_fraction(float d, float h);
 float fluid_wall_force_factor(float d, float h);
+//   drag factor:      integral of the viscosity kernel, 7.5/h^2 at the wall, 0 at d >= h. Times viscosity / density
+//                     it is how fast fluid at rest beyond the wall slows the particle (1/s). Used on terrain,
+//                     where without it pressure errors on slopes keep the fluid simmering.
+float fluid_wall_drag_factor(float d, float h);
+
+// Kernel radius of the surface mesh in metres. The GPU looks for particles in neighbouring hash cells, one support radius wide.
+inline float fluid_mesh_radius(const FluidSPHConfig& c) {
+    const float r = c.mesh.radius * c.particle_spacing;
+    return r < c.support_radius ? r : c.support_radius;
+}
 
 // Moves angular velocity toward `target` (rad/s) at `response` per second, clamps
 // it, and rotates the orientation by it over dt (exact axis-angle step).
@@ -102,5 +112,7 @@ float fluid_prop_bound(const FluidProp& prop);
 void fluid_prop_push(const FluidSPHConfig& config, FluidParticle& p, float margin);
 // Adds the pull and swirl of attracting props to (ax, ay, az).
 void fluid_prop_accel(const FluidSPHConfig& config, const FluidParticle& p, float& ax, float& ay, float& az);
-// Depth (0 = not touching) of a point inside any prop, and the way out.
+// Pushes a particle out of the ground and bounces the speed it had into it.
+void fluid_terrain_push(const FluidSPHConfig& config, FluidParticle& p);
+// Depth (0 = not touching) of a point inside any prop or below ground, and the way out.
 float fluid_prop_depth(const FluidSPHConfig& config, float x, float y, float z, float margin, float out_normal[3]);

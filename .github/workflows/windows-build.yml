@@ -32,6 +32,10 @@ jobs:
             echo "== $entry"
             dxc/bin/dxc -T cs_6_0 -E $entry source/fluid_kernels.hlsl -Fo /dev/null
           done
+          for entry in CSField CSMesh CSDrops; do
+            echo "== $entry"
+            dxc/bin/dxc -T cs_6_0 -D FLUID_MESH=1 -E $entry source/fluid_kernels.hlsl -Fo /dev/null
+          done
 
       - name: Configure
         run: cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release

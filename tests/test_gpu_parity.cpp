@@ -8,6 +8,7 @@
 #include "fluid_gpu_d3d11.h"
 #include "fluid_sph_solver.h"
 #include "particle_system.h"
+#include "terrain_scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -392,6 +393,49 @@ static void test_props() {
     CHECK(std::isfinite(cy + gy) && std::abs(cy - gy) < 0.25f, "body over props differs");
 }
 
+static void test_terrain_and_mesh() {
+    std::printf("terrain and surface mesh\n");
+    FluidSPHConfig cfg = hollow_config();
+    auto p = hollow_pool(cfg, -0.2f);
+    const auto r = two_fluids(p, cfg);
+    auto cpu = make_cpu_fluid_solver(cfg);
+    auto gpu = make_gpu(cfg);
+    cpu->set_particles(p); cpu->set_render_state(r);
+    gpu->set_particles(p); gpu->set_render_state(r);
+    // The surface of (almost) the starting state, before rounding can grow.
+    cpu->step(1.0e-6f); gpu->step(1.0e-6f);
+    std::vector<float> want, got;
+    CHECK(cpu->download_mesh(want, true) && gpu->download_mesh(got, true), "no mesh: %s", gpu->last_error());
+    const int missing = unmatched_triangles(want, got, 5.0e-3f);
+    std::printf("  cpu %zu triangles, gpu %zu, without a twin %d\n", want.size() / 36, got.size() / 36, missing);
+    CHECK(want.size() > 36 * 300, "hardly any surface");
+    CHECK(std::abs((long)want.size() - (long)got.size()) <= 36 * 8 && missing <= (int)(want.size() / 36 / 50), "meshes differ");
+    CHECK(!gpu->download_mesh(got), "the same mesh was handed out twice");
+
+    std::vector<FluidVec3> pos;
+    for (int f = 0; f < 40; ++f) { cpu->step(1.0f / 120.0f); gpu->step(1.0f / 120.0f); gpu->download_positions(pos); }
+    double cy = 0.0, gy = 0.0;
+    int under = 0;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        cy += cpu->particles()[i].py; gy += pos[i].y;
+        float n[3];
+        under += fluid_terrain_distance(*cfg.terrain, pos[i].x, pos[i].y, pos[i].z, n) < -0.01f;
+    }
+    std::printf("  mean height cpu %.4f gpu %.4f, under ground %d\n", cy / p.size(), gy / p.size(), under);
+    CHECK(std::abs(cy - gy) / p.size() < 0.005 && under == 0, "pool differs");
+
+    int arrived = 0;  // nobody waits: meshes turn up in their own time, and never fall behind for good
+    for (int f = 0; f < 30; ++f) { gpu->step(1.0f / 120.0f); arrived += gpu->download_mesh(got); }
+    std::printf("  meshes that arrived without waiting in 30 steps: %d\n", arrived);
+    CHECK(arrived >= 9 && !got.empty() && gpu->last_error()[0] == '\0', "arrived %d, %s", arrived, gpu->last_error());
+
+    FluidSPHConfig off = cfg;   // taking the ground away and changing the box while running
+    off.terrain.reset(); off.mesh.nx = 20; off.mesh.max_triangles = 5000;
+    gpu->set_config(off);
+    for (int f = 0; f < 3; ++f) gpu->step(1.0f / 120.0f);
+    CHECK(gpu->download_mesh(got, true) && got.size() <= 5000u * 36u && gpu->last_error()[0] == '\0', "after a change: %s", gpu->last_error());
+}
+
 int main(int argc, char** argv) {
     g_options.use_warp = true;
     for (int i = 1; i < argc; ++i)
@@ -408,6 +452,7 @@ int main(int argc, char** argv) {
     test_particle_system_bodies_switching();
     test_new_forces();
     test_props();
+    test_terrain_and_mesh();
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nall GPU tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

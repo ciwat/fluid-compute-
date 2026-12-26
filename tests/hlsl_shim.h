@@ -31,6 +31,7 @@ inline float asfloat(uint u) { float f; std::memcpy(&f, &u, sizeof f); return f;
 inline void InterlockedExchange(int& dest, int value, int& original) { original = dest; dest = value; }
 inline void InterlockedMax(uint& dest, uint value) { if (value > dest) dest = value; }
 inline void InterlockedAdd(uint& dest, uint value) { dest += value; }
+inline void InterlockedAdd(uint& dest, uint value, uint& original) { original = dest; dest += value; }
 
 // Bounds-checked: an out-of-range index in a kernel aborts the test loudly.
 template <class T>

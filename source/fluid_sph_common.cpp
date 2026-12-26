@@ -43,6 +43,17 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
         s.thick = std::clamp(s.thick, 0.0f, 1.0f);
         s.bound = fluid_prop_bound(s);
     }
+    if (out.terrain && !fluid_terrain_valid(*out.terrain)) out.terrain.reset();
+    FluidMeshSpec& m = out.mesh;
+    m.cell = std::max(m.cell, 1.0e-3f);
+    m.nx = std::clamp(m.nx, 4, kFluidMeshMaxDim); m.ny = std::clamp(m.ny, 4, kFluidMeshMaxDim); m.nz = std::clamp(m.nz, 4, kFluidMeshMaxDim);
+    if (static_cast<std::size_t>(m.nx) * m.ny * m.nz > kFluidMeshMaxPoints || !std::isfinite(m.x0 + m.y0 + m.z0 + m.cell)) m.max_triangles = 0;
+    m.max_triangles = std::min(m.max_triangles, kFluidMeshMaxTriangles);
+    m.radius = std::clamp(m.radius, 1.2f, 4.0f);
+    m.iso = std::clamp(m.iso, 0.05f, 0.95f);
+    m.drop = std::clamp(m.drop, 0.0f, 2.0f);
+    m.grain = std::clamp(m.grain, 0.0f, 0.2f);
+    m.grain_length = std::max(m.grain_length, 1.0e-2f);
     if (!(c.bounds_min < c.bounds_max)) {
         out.bounds_min = previous.bounds_min;
         out.bounds_max = previous.bounds_max;
@@ -78,6 +89,11 @@ float fluid_wall_force_factor(float d, float h) {
     const float x = std::clamp(d / h, 0.0f, 1.0f);
     const float u = 1.0f - x;
     return 1.5f * u * u * u * u * (1.0f + 4.0f * x) / h;
+}
+
+float fluid_wall_drag_factor(float d, float h) {
+    const float x = std::clamp(d / h, 0.0f, 1.0f);
+    return std::max(7.5f * (1.0f - x * (2.0f - x * x * (2.0f - x))), 0.0f) / (h * h);
 }
 
 std::uint32_t fluid_plan_substeps(const FluidSPHConfig& config, float dt, float max_speed, float* sub_dt) {
@@ -405,6 +421,19 @@ void fluid_prop_push(const FluidSPHConfig& c, FluidParticle& p, float margin) {
     }
 }
 
+void fluid_terrain_push(const FluidSPHConfig& c, FluidParticle& p) {
+    if (!c.terrain) return;
+    float n[3];
+    const float d = fluid_terrain_distance(*c.terrain, p.px, p.py, p.pz, n);
+    if (d >= 0.0f) return;
+    p.px -= d * n[0]; p.py -= d * n[1]; p.pz -= d * n[2];
+    const float vn = p.vx * n[0] + p.vy * n[1] + p.vz * n[2];
+    if (vn < 0.0f) {
+        const float k = (1.0f + c.restitution) * vn;
+        p.vx -= k * n[0]; p.vy -= k * n[1]; p.vz -= k * n[2];
+    }
+}
+
 void fluid_prop_accel(const FluidSPHConfig& c, const FluidParticle& p, float& ax, float& ay, float& az) {
     for (std::uint32_t i = 0; i < c.prop_count; ++i) {
         const FluidProp& s = c.props[i];
@@ -428,6 +457,11 @@ float fluid_prop_depth(const FluidSPHConfig& c, float x, float y, float z, float
         if (s.type >= kPropFluidOnly || !prop_near(s, x, y, z, margin)) continue;
         const float d = margin - fluid_prop_distance(s, x, y, z);
         if (d > depth) { depth = d; prop_normal(s, x, y, z, out_normal); }
+    }
+    if (c.terrain) {
+        float n[3];
+        const float d = margin - fluid_terrain_distance(*c.terrain, x, y, z, n);
+        if (d > depth) { depth = d; out_normal[0] = n[0]; out_normal[1] = n[1]; out_normal[2] = n[2]; }
     }
     return depth;
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include "fluid_terrain.h"
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -80,6 +81,24 @@ struct FluidProp {
 static_assert(sizeof(FluidProp) == 96, "HLSL reads props as 24 floats");
 constexpr int kFluidMaxProps = 256;
 
+// ---- surface mesh ------------------------------------------------------------
+// See fluid_surface_mesh.h. The box holds nx * ny * nz sample points, `cell` apart, from (x0, y0, z0).
+struct FluidMeshSpec {
+    float x0 = 0.0f, y0 = 0.0f, z0 = 0.0f, cell = 0.25f;
+    int nx = 24, ny = 24, nz = 24;
+    std::uint32_t max_triangles = 0;    // 0 = no mesh. Triangles beyond this are left out
+    float radius = 2.0f;                // kernel radius in particle spacings (kept within the support radius)
+    float iso = 0.5f;                   // where between empty (0) and full (1) the surface lies
+    float drop = 0.45f;                 // size of lone drops in particle spacings, 0 = none
+    float glow[kFluidMaxPhases] = {0.0f, 0.0f, 0.0f, 0.0f};  // light each fluid gives off
+    float grain = 0.0f;                 // 0 .. 0.2: how far the texture coordinate wanders about the mixture's place on the
+    float grain_length = 1.0f;          // page, there and back within this length, so that one fluid shows a patch of texture
+};
+constexpr int kFluidMeshMaxDim = 128;
+constexpr std::size_t kFluidMeshMaxPoints = 1u << 20;
+constexpr std::uint32_t kFluidMeshMaxTriangles = 60000;
+constexpr float kFluidMeshLonely = 0.3f;  // a particle where the field is below this is drawn as a drop
+
 struct FluidSPHConfig {
     float support_radius = 0.25f;     // kernel support h
     float rest_density = 1000.0f;
@@ -131,6 +150,9 @@ struct FluidSPHConfig {
 
     std::uint32_t prop_count = 0;     // static props in use
     FluidProp props[kFluidMaxProps];
+
+    std::shared_ptr<const FluidTerrain> terrain;  // null = none. Shared and never changed: replace it to change the ground
+    FluidMeshSpec mesh;
 };
 
 struct FluidStepStats {
@@ -206,6 +228,11 @@ public:
     virtual const std::vector<FluidRenderState>& render_state() const noexcept = 0;
     // Position + orientation + scale + shape + flags for every particle, in user order.
     virtual void download_instances(std::vector<FluidInstance>& out) = 0;
+
+    // The surface mesh of the newest step that has finished (config().mesh.max_triangles > 0).
+    // Returns false when there is nothing newer than the last call. A GPU mesh arrives a frame or two
+    // late, so that nobody waits for it; `wait` waits for the latest step instead.
+    virtual bool download_mesh(std::vector<float>& vertices, bool wait = false) = 0;
     virtual const char* backend_name() const noexcept = 0;
     virtual FluidStateView state() const noexcept = 0;
     // Non-empty once the backend has failed irrecoverably (for example a GPU
