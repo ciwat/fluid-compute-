@@ -86,6 +86,19 @@ public:
     // Pour stream from `at` with `velocity`; radius 0 stops it.
     void set_pour(const FluidVec3& at, const FluidVec3& velocity, float radius);
 
+    // ---- ground ----
+    // Land that holds the fluid (see fluid_terrain.h). Null, or an invalid one, removes it; false if invalid.
+    bool set_terrain(std::shared_ptr<const FluidTerrain> terrain);
+    // Fills the hollow under (x, z) up to `level` with resting particles, `spacing` apart. This sets the
+    // particle count, and reset() fills it again. `overflow`: the water reaches the edge of the terrain.
+    struct PoolFill { std::uint32_t particles = 0; bool overflow = false; };
+    PoolFill fill_pool(float x, float z, float level);  // 0 particles: nothing changed (dry there, or too many)
+    void clear_pool() { pool_.clear(); }                // reset() lays the plain lattice again
+
+    // ---- surface mesh ----  (see fluid_surface_mesh.h)
+    void set_mesh(const FluidMeshSpec& spec);
+    bool download_mesh(std::vector<float>& vertices, bool wait = false) { return solver_->download_mesh(vertices, wait); }
+
     // ---- surface field ----
     // Splats the current particles into an nx*ny*nz scalar field covering the
     // bounds cube (see fluid_density_grid.h): ~1 inside fluid, ~0.5 at the surface.
@@ -160,11 +173,13 @@ private:
     std::vector<BodyVisual> body_visuals_;
     bool add_body_samples(std::vector<FluidVec3> samples, float sx, float sy, float sz, float x, float y, float z,
                           float density_ratio, std::uint32_t shape);
-    void refresh_positions();
+    void refresh_positions() const;   // reads them back if the solver has moved on; on the GPU this waits
+    std::vector<FluidVec3> pool_;     // where fill_pool() put the particles
 
     void apply_object_layout(std::vector<FluidRenderState>& state) const;
     void deal_phases(std::vector<FluidRenderState>& state) const;
     Fill fill_ = Fill::Layers;
     std::uint32_t dealt_phases_ = 0;
-    std::vector<FluidVec3> positions_;
+    mutable std::vector<FluidVec3> positions_;
+    mutable bool positions_stale_ = false;
 };

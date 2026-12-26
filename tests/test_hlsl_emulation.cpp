@@ -5,6 +5,7 @@
 
 #include "fluid_sph_common.h"
 #include "fluid_sph_solver.h"
+#include "terrain_scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -117,6 +118,34 @@ public:
         substeps_ = substeps;
     }
 
+    // The mesh dispatches of D3D11FluidSolver::build_mesh().
+    std::vector<float> mesh() {
+        bind(0.001f);
+        const FluidMeshSpec& m = cfg_.mesh;
+        gMeshX = m.x0; gMeshY = m.y0; gMeshZ = m.z0; gMeshCell = m.cell;
+        gMeshNx = static_cast<uint>(m.nx); gMeshNy = static_cast<uint>(m.ny); gMeshNz = static_cast<uint>(m.nz);
+        gMeshMaxTris = m.max_triangles;
+        gMeshRadius = fluid_mesh_radius(cfg_); gMeshNorm = fluid_lattice_norm(cfg_.particle_spacing, gMeshRadius);
+        gMeshIso = m.iso; gMeshDrop = m.drop * cfg_.particle_spacing * 0.57735027f;
+        gMeshHidden = fluid_mesh_hidden_phases(cfg_); gMeshLonely = kFluidMeshLonely;
+        gMeshGlow = {m.glow[0], m.glow[1], m.glow[2], m.glow[3]};
+        const std::size_t points = static_cast<std::size_t>(m.nx) * m.ny * m.nz;
+        std::vector<float4> field(points);
+        std::vector<uint> out(kFluidMeshHeaderWords + 36 * m.max_triangles);
+        gField = {field.data(), field.size()};
+        gMesh = {out.data(), out.size()};
+        dispatch(CSClear, table_);
+        dispatch(CSBuild, n_);
+        dispatch(CSField, points);
+        dispatch(CSMesh, points);
+        dispatch(CSDrops, fluid_count_);
+        wanted_triangles = out[0];
+        std::vector<float> v(36 * static_cast<std::size_t>(std::min(out[0], m.max_triangles)));
+        if (!v.empty()) std::memcpy(v.data(), &out[kFluidMeshHeaderWords], v.size() * sizeof(float));
+        return v;
+    }
+    uint wanted_triangles = 0;
+
     const std::vector<Particle>& particles() const { return a_; }
     float max_speed() const { return max_speed_; }
     float mean_density_ratio() const { return mean_density_ratio_; }
@@ -161,7 +190,13 @@ private:
         gTableSize = table_;
         gTableMask = table_ - 1;
         gFlags = (cfg_.clamp_negative_pressure ? 1u : 0u) | (cfg_.wall_boundary ? 2u : 0u) |
-                 (fluid_particle_viscosity(cfg_) ? 4u : 0u) | (fluid_phased(cfg_) ? 8u : 0u);
+                 (fluid_particle_viscosity(cfg_) ? 4u : 0u) | (fluid_phased(cfg_) ? 8u : 0u) | (cfg_.terrain ? 16u : 0u);
+        if (cfg_.terrain) {
+            const FluidTerrain& t = *cfg_.terrain;
+            gTerrain = {const_cast<float*>(t.height.data()), t.height.size()};
+            gTerX = t.x0; gTerZ = t.z0; gTerStep = t.step;
+            gTerNx = static_cast<uint>(t.nx); gTerNz = static_cast<uint>(t.nz);
+        }
         gSeparation = cfg_.separation;
         gEmitPhase = cfg_.emit_phase < 0 ? 0xFFFFFFFFu : std::min(static_cast<uint>(cfg_.emit_phase), cfg_.phase_count - 1);
         for (int i = 0; i < kFluidMaxPhases; ++i)
@@ -667,7 +702,68 @@ static void test_props_emulated() {
     CHECK(deep < 5, "%d particles ended up inside props", deep);
 }
 
+static void test_terrain_parity() {
+    std::printf("kernels: terrain\n");
+    FluidSPHConfig cfg = hollow_config();
+    const auto init = hollow_pool(cfg, -0.2f);
+    auto cpu = make_cpu_fluid_solver(cfg);
+    cpu->set_particles(init);
+    EmulatedGpu gpu(cfg);
+    gpu.upload(init);
+    for (int f = 0; f < 40; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+    double worst = 0.0;
+    int under = 0;
+    for (std::size_t i = 0; i < init.size(); ++i) {
+        const auto& c = cpu->particles()[i]; const auto& g = gpu.particles()[i];
+        worst = std::max({worst, (double)std::abs(c.px - g.px), (double)std::abs(c.py - g.py), (double)std::abs(c.pz - g.pz)});
+        float n[3];
+        under += fluid_terrain_distance(*cfg.terrain, g.px, g.py, g.pz, n) < -0.01f;
+    }
+    std::printf("  %zu particles, worst position difference %.2e, under ground %d\n", init.size(), worst, under);
+    CHECK(worst < 2.0e-3, "terrain kernels diverged by %.2e", worst);
+    CHECK(under == 0, "%d particles under ground", under);
+
+    FluidBodyDesc body;  // a heavy box slides down the slope
+    for (int i = 0; i < 27; ++i) body.samples.push_back({0.1f * (i % 3), 0.1f * ((i / 3) % 3), 0.1f * (i / 9)});
+    body.spacing = 0.1f; body.density_ratio = 3.0f; body.position = {-1.6f, 0.2f, 0.4f};
+    CHECK(cpu->add_body(body) && gpu.add_body(body), "add_body failed");
+    for (int f = 0; f < 60; ++f) { cpu->step(1.0f / 120.0f); gpu.step(1.0f / 120.0f); }
+    const auto a = cpu->bodies().at(0), b = gpu.body(0);
+    const float ground = fluid_terrain_height(*cfg.terrain, b.px, b.pz);
+    std::printf("  body cpu (%.3f %.3f %.3f) gpu (%.3f %.3f %.3f), ground there %.3f\n", a.px, a.py, a.pz, b.px, b.py, b.pz, ground);
+    CHECK(std::abs(a.px - b.px) + std::abs(a.py - b.py) + std::abs(a.pz - b.pz) < 0.05f, "body on terrain differs");
+    CHECK(b.py > ground, "body sank into the ground");
+}
+
+static void test_mesh_parity() {
+    std::printf("kernels: surface mesh\n");
+    for (int pass = 0; pass < 3; ++pass) {
+        FluidSPHConfig cfg = hollow_config();
+        auto p = hollow_pool(cfg, -0.2f);
+        const auto r = two_fluids(p, cfg);
+        if (pass == 1) cfg.phases[1].gravity = -0.5f;  // a vapour: no surface
+        if (pass == 2) cfg.terrain.reset();
+        EmulatedGpu gpu(cfg);
+        gpu.upload(p, &r);
+        std::vector<float> want;
+        fluid_surface_mesh(p.data(), r.data(), p.size(), fluid_sanitize_config(cfg, cfg), want);
+        const auto got = gpu.mesh();
+        const int missing = unmatched_triangles(want, got, 2.0e-3f);
+        std::printf("  case %d: cpu %zu triangles, kernels %zu, without a twin %d\n", pass, want.size() / 36, got.size() / 36, missing);
+        CHECK(want.size() > 36 * 300 && want.size() == got.size(), "triangle counts differ");
+        CHECK(missing <= static_cast<int>(want.size() / 36 / 200), "%d triangles differ", missing);
+    }
+    FluidSPHConfig cfg = hollow_config();
+    const auto p = hollow_pool(cfg, -0.2f);
+    cfg.mesh.max_triangles = 200;
+    EmulatedGpu gpu(cfg);
+    gpu.upload(p);
+    CHECK(gpu.mesh().size() == 200 * 36 && gpu.wanted_triangles > 200, "limit not kept");  // the shim aborts on a write past the end
+}
+
 int main() {
+    test_terrain_parity();
+    test_mesh_parity();
     test_body_free_parity();
     test_body_fluid_parity();
     test_first_step_density();

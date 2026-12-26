@@ -9,6 +9,8 @@ add_library(fluid_solver STATIC
     ../source/fluid_sph_solver.cpp
     ../source/fluid_sph_common.cpp
     ../source/fluid_density_grid.cpp
+    ../source/fluid_terrain.cpp
+    ../source/fluid_surface_mesh.cpp
     ../source/particle_system.cpp
     ../source/fluid_gpu_d3d11.cpp)   # compiles to a stub off Windows
 target_include_directories(fluid_solver PUBLIC ../source)

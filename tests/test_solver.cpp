@@ -1,5 +1,6 @@
 #include "fluid_sph_solver.h"
 #include "fluid_sph_common.h"
+#include "terrain_scene.h"
 #include "particle_system.h"
 
 #include <algorithm>
@@ -1203,7 +1204,108 @@ static void test_vapour_phase() {
     CHECK(up > 0.3 && down < -0.8, "vapour should rise then fall: %.2f %.2f", up, down);
 }
 
+static void test_terrain() {
+    std::printf("terrain\n");
+    const auto ground = hollow_terrain();
+    float n[3];
+    FluidTerrain ramp;  // on a plane the distance is exact
+    ramp.nx = ramp.nz = 3; ramp.step = 2.0f; ramp.x0 = ramp.z0 = -2.0f;
+    for (int i = 0; i < 9; ++i) ramp.height.push_back(0.75f * (2.0f * (i % 3) - 2.0f));
+    CHECK(std::abs(fluid_terrain_distance(ramp, 0.3f, 1.0f, -0.4f, n) - (1.0f - 0.225f) * 0.8f) < 1e-5f && std::abs(n[0] + 0.6f) < 1e-5f,
+          "distance to a ramp");
+    CHECK(!fluid_terrain_valid(FluidTerrain{}), "an empty terrain counts as valid");
+
+    ParticleSystem ps(500);
+    ps.set_param("viscosity", 60.0f);
+    CHECK(ps.set_terrain(ground), "terrain refused");
+    CHECK(ps.fill_pool(3.0f, 0.0f, -0.2f).particles == 0 && ps.count() == 500, "filled dry land");
+    const auto pool = ps.fill_pool(-0.8f, 0.0f, -0.2f);
+    CHECK(pool.particles > 1500 && !pool.overflow && ps.count() == pool.particles, "pool of %u", pool.particles);
+    CHECK(ps.fill_pool(-0.8f, 0.0f, 3.0f).overflow, "an overflowing pool was not noticed");
+    ps.fill_pool(-0.8f, 0.0f, -0.2f);
+    auto mean = [&] { double y = 0; for (const auto& p : ps.positions()) y += p.y; return y / ps.count(); };
+    const double before = mean();
+    for (int f = 0; f < 480; ++f) ps.step(1.0f / 120.0f);
+    int under = 0, out = 0;
+    for (const auto& p : ps.positions()) {
+        under += fluid_terrain_distance(*ground, p.x, p.y, p.z, n) < -0.01f;
+        out += p.y > 0.2f || std::hypot(p.x, p.z) > 2.6f;
+    }
+    std::printf("  %u particles, mean height %.3f -> %.3f, under ground %d, left the pool %d, fastest %.3f\n", ps.count(), before, mean(), under, out,
+                ps.stats().max_speed);
+    CHECK(under == 0 && out == 0 && std::abs(mean() - before) < 0.03, "the hollow does not hold its pool");
+    ps.reset();
+    CHECK(std::abs(mean() - before) < 1e-4, "reset did not refill the pool");
+    ps.resize(300);
+    CHECK(ps.count() == 300 && ps.positions().size() == 300, "resize after a pool");
+}
+
+static void test_surface_mesh() {
+    std::printf("surface mesh\n");
+    FluidSPHConfig cfg = hollow_config();
+    auto p = hollow_pool(cfg, -0.2f);
+    std::vector<FluidRenderState> r(p.size());
+    std::vector<float> v;
+    fluid_surface_mesh(p.data(), r.data(), p.size(), fluid_sanitize_config(cfg, cfg), v);
+    // Every drawn vertex above ground belongs to the level top of the pool, faces up, and the shore reaches the land.
+    double low = 1e9, high = -1e9, up = 0.0, reach = 0.0;
+    int tops = 0, backwards = 0;
+    for (std::size_t i = 0; i < v.size(); i += 36) {
+        const float* a = &v[i]; const float* b = a + 12; const float* c = a + 24;
+        const float ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+        const float fx = uy * wz - uz * wy, fy = uz * wx - ux * wz, fz = ux * wy - uy * wx;
+        backwards += fx * (a[5] + b[5] + c[5]) + fy * (a[6] + b[6] + c[6]) + fz * (a[7] + b[7] + c[7]) < -1e-6f;
+        for (const float* q : {a, b, c}) {
+            float n[3];
+            if (fluid_terrain_distance(*cfg.terrain, q[0], q[1], q[2], n) < 0.15f) { reach = std::max(reach, (double)std::hypot(q[0], q[2])); continue; }
+            low = std::min(low, (double)q[1]); high = std::max(high, (double)q[1]); up += q[6]; ++tops;
+        }
+    }
+    std::printf("  %zu triangles, top between %.3f and %.3f, faces up %.3f, reaches %.2f m out, backwards %d\n", v.size() / 36, low, high, up / tops, reach, backwards);
+    CHECK(tops > 500 && high - low < 0.12 && std::abs(0.5 * (high + low) + 0.2) < 0.08, "the pool's top is not at its level");
+    CHECK(up / tops > 0.97 && backwards == 0, "faces point the wrong way");
+    CHECK(reach > 1.75, "the surface stops short of the shore");
+
+    // Without ground the surface of a ball of fluid is closed: every edge is shared by two triangles, in opposite directions.
+    cfg.terrain.reset();
+    cfg.mesh.x0 = cfg.mesh.y0 = cfg.mesh.z0 = -1.5f; cfg.mesh.nx = cfg.mesh.ny = cfg.mesh.nz = 16;
+    p.clear();
+    for (int i = 0; i < 4096; ++i) {
+        const FluidParticle q{(i % 16 - 7.5f) * 0.12f, (i / 16 % 16 - 7.5f) * 0.12f, (i / 256 - 7.5f) * 0.12f, 0, 0, 0, 0, 0};
+        if (q.px * q.px + q.py * q.py + q.pz * q.pz < 0.7f) p.push_back(q);
+    }
+    r.assign(p.size(), {});
+    fluid_surface_mesh(p.data(), r.data(), p.size(), fluid_sanitize_config(cfg, cfg), v);
+    std::vector<std::array<float, 6>> edges;
+    double volume = 0.0;
+    for (std::size_t i = 0; i < v.size(); i += 36) {
+        const float *a = &v[i], *b = a + 12, *c = a + 24;
+        volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
+        for (const auto& e : {std::pair<const float*, const float*>{a, b}, {b, c}, {c, a}})
+            edges.push_back({e.first[0], e.first[1], e.first[2], e.second[0], e.second[1], e.second[2]});
+    }
+    std::sort(edges.begin(), edges.end());
+    int open = 0;
+    for (const auto& e : edges) open += !std::binary_search(edges.begin(), edges.end(), std::array<float, 6>{e[3], e[4], e[5], e[0], e[1], e[2]});
+    const double real = p.size() * 0.12 * 0.12 * 0.12;
+    std::printf("  ball: %zu triangles, open edges %d, volume %.3f against %.3f\n", v.size() / 36, open, volume, real);
+    CHECK(open == 0 && std::abs(volume / real - 1.0) < 0.15, "the surface leaks or is inside out");
+
+    p.assign(1, FluidParticle{0.1f, 0.2f, 0.3f, 0, 0, 0, 0, 0}); r.assign(1, {});  // one lonely particle: a drop
+    fluid_surface_mesh(p.data(), r.data(), 1, fluid_sanitize_config(cfg, cfg), v);
+    CHECK(v.size() == 4 * 36, "a drop has %zu triangles", v.size() / 36);
+
+    ParticleSystem ps(1000);  // through the front door
+    FluidMeshSpec m; m.x0 = m.z0 = -1.5f; m.y0 = 0.5f; m.max_triangles = 5000;
+    ps.set_mesh(m);
+    ps.step(0.01f);
+    CHECK(ps.download_mesh(v) && !v.empty(), "no mesh from ParticleSystem");
+    CHECK(!ps.download_mesh(v), "the same mesh twice");
+}
+
 int main() {
+    test_terrain();
+    test_surface_mesh();
     test_lattice_rest_density();
     test_grid_matches_brute_force();
     test_thread_determinism();

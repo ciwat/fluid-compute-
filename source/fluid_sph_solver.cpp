@@ -1,5 +1,6 @@
 #include "fluid_sph_solver.h"
 #include "fluid_sph_common.h"
+#include "fluid_surface_mesh.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -85,6 +86,7 @@ public:
         render_.assign(particles_.size(), FluidRenderState{});
         max_speed_ = 0.0f;
         stats_ = FluidStepStats{};
+        mesh_due_ = true;
     }
 
     const std::vector<FluidParticle>& particles() const noexcept override { return particles_; }
@@ -113,6 +115,13 @@ public:
         out.resize(particles_.size());
         for (std::size_t i = 0; i < particles_.size(); ++i)
             out[i] = {particles_[i].px, particles_[i].py, particles_[i].pz};
+    }
+
+    bool download_mesh(std::vector<float>& vertices, bool) override {
+        if (config_.mesh.max_triangles == 0 || !mesh_due_) return false;
+        fluid_surface_mesh(particles_.data(), render_.data(), fluid_count_, config_, vertices);
+        mesh_due_ = false;
+        return true;
     }
 
     // ---- rigid bodies ----
@@ -153,6 +162,7 @@ public:
     void step(float dt) override {
         if (particles_.empty() || !(dt > 0.0f)) return;
         const auto t0 = std::chrono::steady_clock::now();
+        mesh_due_ = true;
 
         float sub_dt = 0.0f;
         const std::uint32_t substeps = fluid_plan_substeps(config_, dt, max_speed_, &sub_dt);
@@ -282,6 +292,11 @@ private:
                         if (dlo < h) rho_sum += rest * fluid_wall_density_fraction(dlo, h);
                         if (dhi < h) rho_sum += rest * fluid_wall_density_fraction(dhi, h);
                     }
+                    if (config_.terrain) {
+                        float nr[3];
+                        const float d = fluid_terrain_distance(*config_.terrain, pi.px, pi.py, pi.pz, nr);
+                        if (d < h) rho_sum += rest * fluid_wall_density_fraction(d, h);
+                    }
                 }
                 const float rho = std::max(rho_sum, rest * 1.0e-4f);
                 float pressure = d_.stiffness * (rho / rest - 1.0f);
@@ -375,6 +390,14 @@ private:
                     ay += visc * (pj.vy - pi.vy);
                     az += visc * (pj.vz - pi.vz);
                 });
+                if (config_.wall_boundary && config_.terrain) {
+                    float nr[3];
+                    const float d = fluid_terrain_distance(*config_.terrain, pi.px, pi.py, pi.pz, nr);
+                    if (d < h) {
+                        const float grip = (mu_.empty() ? config_.viscosity : mu_[k]) / rhoi * fluid_wall_drag_factor(d, h) * vmul;
+                        ax -= grip * pi.vx; ay -= grip * pi.vy; az -= grip * pi.vz;
+                    }
+                }
                 if (config_.wall_boundary && pi.pressure > 0.0f) {
                     // Pressure of the virtual fluid beyond each wall, mirrored from this particle.
                     const float pf = rest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (rest * rest)) * vmul;
@@ -384,6 +407,11 @@ private:
                         const float dlo = pos[a] - config_.bounds_min, dhi = config_.bounds_max - pos[a];
                         if (dlo < h) *acc[a] += pf * fluid_wall_force_factor(dlo, h);
                         if (dhi < h) *acc[a] -= pf * fluid_wall_force_factor(dhi, h);
+                    }
+                    if (config_.terrain) {
+                        float nr[3];
+                        const float d = fluid_terrain_distance(*config_.terrain, pi.px, pi.py, pi.pz, nr);
+                        if (d < h) for (int a = 0; a < 3; ++a) *acc[a] += pf * fluid_wall_force_factor(d, h) * nr[a];
                     }
                 }
                 accel_[3 * k] = ax; accel_[3 * k + 1] = ay; accel_[3 * k + 2] = az;
@@ -435,6 +463,7 @@ private:
                     }
                 }
                 if (config_.prop_count > 0) fluid_prop_push(config_, p, 0.4f * config_.particle_spacing);
+                fluid_terrain_push(config_, p);
                 float* pos[3] = {&p.px, &p.py, &p.pz};
                 float* vel[3] = {&p.vx, &p.vy, &p.vz};
                 for (int axis = 0; axis < 3; ++axis) {
@@ -557,7 +586,7 @@ private:
             }
             if (contact) { st.wx *= 0.95f; st.wy *= 0.95f; st.wz *= 0.95f; }  // crude wall friction on spin
 
-            if (config_.prop_count > 0) {  // shift the body out by its deepest sample, bounce its velocity
+            if (config_.prop_count > 0 || config_.terrain) {  // shift the body out by its deepest sample, bounce its velocity
                 float depth = 0.0f, n[3] = {0.0f, 1.0f, 0.0f};
                 for (const auto& l : body.local) {
                     const FluidVec3 r = mat_apply(R2, l);
@@ -605,6 +634,7 @@ private:
     std::uint32_t mask_ = 1023;
     float max_speed_ = 0.0f;
     FluidStepStats stats_{};
+    bool mesh_due_ = true;  // stepped, or changed, since the last download_mesh()
 };
 
 }  // namespace

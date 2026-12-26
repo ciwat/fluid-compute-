@@ -24,6 +24,7 @@ std::unique_ptr<IFluidSolver> make_d3d11_fluid_solver(const FluidSPHConfig&, con
 
 #include "fluid_kernels_hlsl.h"
 #include "fluid_sph_common.h"
+#include "fluid_surface_mesh.h"
 
 #include <algorithm>
 #include <chrono>
@@ -45,7 +46,7 @@ constexpr std::size_t kMaxParticles = 4000000;  // keeps every buffer under D3D1
 constexpr UINT kGroupSize = 64;                 // must match GROUP_SIZE in fluid_kernels.hlsl
 constexpr UINT kMaxGroups = 65535;
 
-// Must match the cbuffer in fluid_kernels.hlsl: fourteen rows and two 16-element arrays of four 32-bit values.
+// Must match the cbuffer in fluid_kernels.hlsl.
 struct FluidGpuParams {
     float h2, inv_h, h, mass;
     float poly6, spiky, visc, stiffness;
@@ -72,8 +73,17 @@ struct FluidGpuParams {
     float prop_margin;
     std::uint32_t pad_phase1;
     float phase[kFluidMaxPhases][4];
+    float ter_x, ter_z, ter_step;
+    std::uint32_t pad_ter1, ter_nx, ter_nz, pad_ter2, pad_ter3;
+    float mesh_x, mesh_y, mesh_z, mesh_cell;
+    std::uint32_t mesh_nx, mesh_ny, mesh_nz, mesh_max;
+    float mesh_radius, mesh_norm, mesh_iso, mesh_drop;
+    std::uint32_t mesh_hidden;
+    float mesh_lonely;
+    std::uint32_t pad_mesh1, pad_mesh2;
+    float mesh_glow[4];
 };
-static_assert(sizeof(FluidGpuParams) == 816, "cbuffer layout mismatch");
+static_assert(sizeof(FluidGpuParams) == 928, "cbuffer layout mismatch");
 static_assert(sizeof(FluidBodyState) == 64, "body state must be 16 words (gStats layout in fluid_kernels.hlsl)");
 constexpr std::size_t kStatsWords = 4;     // gStats words before the first body state
 constexpr std::size_t kBodyWords = 16;
@@ -122,6 +132,7 @@ public:
     void set_config(const FluidSPHConfig& c) override {
         config_ = fluid_sanitize_config(c, config_);
         d_ = fluid_derive(config_);
+        if (config_.mesh.max_triangles == 0) drop_meshes();
     }
     const FluidSPHConfig& config() const noexcept override { return config_; }
     const FluidStepStats& stats() const noexcept override { return stats_; }
@@ -260,6 +271,25 @@ public:
         p.prop_count = config_.prop_count;
         p.prop_margin = 0.4f * config_.particle_spacing;
         ctx_->UpdateSubresource(prop_buf_.buffer.Get(), 0, nullptr, config_.props, 0, 0);
+        if (!update_terrain() || !update_mesh_buffers()) return;
+        if (config_.terrain) {
+            const FluidTerrain& t = *config_.terrain;
+            p.flags |= 16u;
+            p.ter_x = t.x0; p.ter_z = t.z0; p.ter_step = t.step;
+            p.ter_nx = static_cast<std::uint32_t>(t.nx); p.ter_nz = static_cast<std::uint32_t>(t.nz);
+        }
+        const FluidMeshSpec& m = config_.mesh;
+        const bool meshing = m.max_triangles > 0 && n_fluid_ > 0;
+        if (meshing) {
+            p.mesh_x = m.x0; p.mesh_y = m.y0; p.mesh_z = m.z0; p.mesh_cell = m.cell;
+            p.mesh_nx = static_cast<std::uint32_t>(m.nx); p.mesh_ny = static_cast<std::uint32_t>(m.ny);
+            p.mesh_nz = static_cast<std::uint32_t>(m.nz); p.mesh_max = m.max_triangles;
+            p.mesh_radius = fluid_mesh_radius(config_);
+            p.mesh_norm = fluid_lattice_norm(config_.particle_spacing, p.mesh_radius);
+            p.mesh_iso = m.iso; p.mesh_drop = m.drop * config_.particle_spacing * 0.57735027f;
+            p.mesh_hidden = fluid_mesh_hidden_phases(config_); p.mesh_lonely = kFluidMeshLonely;
+            std::memcpy(p.mesh_glow, m.glow, sizeof p.mesh_glow);
+        }
         p.emit_first = batch.first; p.emit_count = batch.count; p.emit_seq = batch.sequence; p.emit_dt = batch.dt;
         ctx_->UpdateSubresource(cb_.Get(), 0, nullptr, &p, 0, 0);
 
@@ -281,6 +311,7 @@ public:
         unbind_resources();
         ctx_->CopyResource(stage_pos_.Get(), pos_buf_.buffer.Get());
         ctx_->CopyResource(stage_stats_.Get(), stats_buf_.buffer.Get());
+        if (meshing) build_mesh();   // after the stats are copied: hashing the new positions clears them
         ctx_->Flush();  // submit without waiting
 
         pending_pos_ = pending_stats_ = true;
@@ -347,6 +378,34 @@ public:
         std::memcpy(out.data(), pos_cache_.data(), n_ * sizeof(FluidVec3));
     }
 
+    // Three copies take turns, so the newest finished mesh can be read while later ones are still being made.
+    bool download_mesh(std::vector<float>& vertices, bool wait) override {
+        if (config_.mesh.max_triangles == 0 || !error_.empty()) return false;
+        for (std::uint64_t age = 0; age < kMeshCopies; ++age) {  // newest first
+            if (mesh_serial_ < age + 1 || mesh_serial_ - age <= mesh_seen_) break;
+            const std::uint64_t serial = mesh_serial_ - age;
+            ID3D11Buffer* stage = stage_mesh_[serial % kMeshCopies].Get();
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            const bool must = wait || age + 1 == kMeshCopies;  // never fall further behind than there are copies
+            const HRESULT hr = ctx_->Map(stage, 0, D3D11_MAP_READ, must ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+            if (hr == DXGI_ERROR_WAS_STILL_DRAWING) continue;
+            if (FAILED(hr)) {
+                fail("reading back the mesh failed (" + hr_string(hr) + removed_reason() + ")");
+                return false;
+            }
+            const auto* words = static_cast<const std::uint32_t*>(mapped.pData);
+            // CSMesh and CSDrops stop writing at the limit, but the counter runs on.
+            const std::size_t triangles = std::min<std::size_t>(words[0], mesh_capacity_);
+            vertices.resize(triangles * 3 * kFluidMeshVertexFloats);
+            if (!vertices.empty()) std::memcpy(vertices.data(), words + kFluidMeshHeaderWords, vertices.size() * sizeof(float));
+            if (words[0] > mesh_capacity_) clear_unwritten(vertices);
+            ctx_->Unmap(stage, 0);
+            mesh_seen_ = serial;
+            return true;
+        }
+        return false;
+    }
+
     // ---- setup -------------------------------------------------------------
     bool create_device(const D3D11SolverOptions& options) {
         const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
@@ -388,12 +447,13 @@ public:
         return true;
     }
 
-    bool compile_one(const char* entry, ComPtr<ID3D11ComputeShader>& out) {
+    bool compile_one(const char* entry, ComPtr<ID3D11ComputeShader>& out, bool mesh = false) {
         ComPtr<ID3DBlob> code, errors;
         // IEEE strictness keeps NaN/Inf semantics so the kernels' isfinite() guard works.
         const UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_IEEE_STRICTNESS;
+        const D3D_SHADER_MACRO mesh_macros[] = {{"FLUID_MESH", "1"}, {nullptr, nullptr}};
         HRESULT hr = D3DCompile(kFluidKernelsHlsl, sizeof(kFluidKernelsHlsl) - 1, "fluid_kernels.hlsl",
-                                nullptr, nullptr, entry, "cs_5_0", flags, 0, &code, &errors);
+                                mesh ? mesh_macros : nullptr, nullptr, entry, "cs_5_0", flags, 0, &code, &errors);
         if (FAILED(hr)) {
             std::string msg = std::string("compiling ") + entry + " failed";
             if (errors) msg += ": " + std::string(static_cast<const char*>(errors->GetBufferPointer()),
@@ -528,6 +588,69 @@ public:
                make_staging(sizeof(FluidInstance), n, stage_inst_);
     }
 
+    // Uploads the ground when it has been replaced.
+    bool update_terrain() {
+        if (terrain_ == config_.terrain) return true;
+        terrain_ = config_.terrain;
+        terrain_buf_ = {};
+        if (!terrain_) return true;
+        return make_read(sizeof(float), static_cast<UINT>(terrain_->height.size()), terrain_->height.data(), terrain_buf_);
+    }
+
+    void drop_meshes() {
+        mesh_serial_ = mesh_seen_ = 0;
+        mesh_capacity_ = 0;
+        mesh_points_ = 0;
+    }
+
+    bool update_mesh_buffers() {
+        const FluidMeshSpec& m = config_.mesh;
+        if (m.max_triangles == 0) return true;
+        // The mesh kernels are only compiled when somebody wants a mesh.
+        if (!cs_drops_ && !(compile_one("CSField", cs_field_, true) && compile_one("CSMesh", cs_mesh_, true) &&
+                            compile_one("CSDrops", cs_drops_, true)))
+            return false;
+        const std::size_t points = static_cast<std::size_t>(m.nx) * m.ny * m.nz;
+        if (points != mesh_points_) {
+            if (!make_structured(4 * sizeof(float), static_cast<UINT>(points), nullptr, field_)) return false;
+            mesh_points_ = points;
+        }
+        if (m.max_triangles != mesh_capacity_) {
+            const auto words = static_cast<UINT>(kFluidMeshHeaderWords + std::size_t{3} * kFluidMeshVertexFloats * m.max_triangles);
+            if (!make_structured(sizeof(std::uint32_t), words, nullptr, mesh_buf_)) return false;
+            for (auto& s : stage_mesh_)
+                if (!make_staging(sizeof(std::uint32_t), words, s)) return false;
+            mesh_capacity_ = m.max_triangles;
+            mesh_serial_ = mesh_seen_ = 0;
+        }
+        return true;
+    }
+
+    void build_mesh() {
+        ID3D11UnorderedAccessView* uavs[8] = {a_.uav.Get(), b_.uav.Get(), head_.uav.Get(), next_.uav.Get(),
+                                              stats_buf_.uav.Get(), field_.uav.Get(), render_.uav.Get(), mesh_buf_.uav.Get()};
+        ctx_->CSSetUnorderedAccessViews(0, 8, uavs, nullptr);
+        ID3D11Buffer* cbs[1] = {cb_.Get()};
+        ctx_->CSSetConstantBuffers(0, 1, cbs);
+        ID3D11ShaderResourceView* srvs[3] = {nullptr, nullptr, terrain_buf_.srv.Get()};
+        ctx_->CSSetShaderResources(0, 3, srvs);
+        dispatch(cs_clear_, table_);   // these two do not touch slots 5 and 7
+        dispatch(cs_build_, n_);
+        dispatch(cs_field_, mesh_points_);
+        dispatch(cs_mesh_, mesh_points_);
+        dispatch(cs_drops_, n_fluid_);
+        unbind_resources();
+        ++mesh_serial_;
+        ctx_->CopyResource(stage_mesh_[mesh_serial_ % kMeshCopies].Get(), mesh_buf_.buffer.Get());
+    }
+
+    // At the limit, a pair or a drop that did not fit leaves slots of an older frame behind: fold any that are not
+    // certain to be new. The kernels hand out slots in order, so only the last three can be affected.
+    static void clear_unwritten(std::vector<float>& v) {
+        const std::size_t tail = std::min<std::size_t>(v.size(), 3 * 3 * kFluidMeshVertexFloats);
+        std::fill(v.end() - static_cast<std::ptrdiff_t>(tail), v.end(), 0.0f);
+    }
+
     // ---- runtime ---------------------------------------------------------
     // D3D11 compute allows 8 UAVs; all eight slots are used (u0..u7 in fluid_kernels.hlsl).
     void bind_resources() {
@@ -537,16 +660,16 @@ public:
         ctx_->CSSetUnorderedAccessViews(0, 8, uavs, nullptr);
         ID3D11Buffer* cbs[1] = {cb_.Get()};
         ctx_->CSSetConstantBuffers(0, 1, cbs);
-        ID3D11ShaderResourceView* srvs[2] = {body_data_.srv.Get(),   // null without bodies; only body kernels read it
-                                             prop_buf_.srv.Get()};
-        ctx_->CSSetShaderResources(0, 2, srvs);
+        ID3D11ShaderResourceView* srvs[3] = {body_data_.srv.Get(),   // null without bodies; only body kernels read it
+                                             prop_buf_.srv.Get(), terrain_buf_.srv.Get()};
+        ctx_->CSSetShaderResources(0, 3, srvs);
     }
 
     void unbind_resources() {
         ID3D11UnorderedAccessView* none[8] = {};
         ctx_->CSSetUnorderedAccessViews(0, 8, none, nullptr);
-        ID3D11ShaderResourceView* no_srv[2] = {};
-        ctx_->CSSetShaderResources(0, 2, no_srv);
+        ID3D11ShaderResourceView* no_srv[3] = {};
+        ctx_->CSSetShaderResources(0, 3, no_srv);
     }
 
     void run_pack() {
@@ -630,6 +753,15 @@ private:
     GpuBuffer a_, b_, head_, next_, stats_buf_, pos_buf_, render_, inst_buf_;
     GpuReadBuffer body_data_;
     GpuReadBuffer prop_buf_;
+    GpuReadBuffer terrain_buf_;
+    std::shared_ptr<const FluidTerrain> terrain_;  // what terrain_buf_ holds
+
+    static constexpr std::uint64_t kMeshCopies = 3;
+    ComPtr<ID3D11ComputeShader> cs_field_, cs_mesh_, cs_drops_;
+    GpuBuffer field_, mesh_buf_;
+    ComPtr<ID3D11Buffer> stage_mesh_[kMeshCopies];
+    std::size_t mesh_points_ = 0, mesh_capacity_ = 0;
+    std::uint64_t mesh_serial_ = 0, mesh_seen_ = 0;  // meshes made, and the last one handed out
 
     std::size_t n_ = 0;
     std::size_t n_fluid_ = 0;     // particles before the first body sample

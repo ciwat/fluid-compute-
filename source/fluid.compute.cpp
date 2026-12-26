@@ -3,8 +3,11 @@
 #include "ext_systhread.h"
 #include "jit.common.h"
 #include "particle_system.h"
+#include "fluid_surface_mesh.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +35,8 @@ struct InstanceOutputs {
     OwnedMatrix grid;                        // density field for jit.gl.isosurf
     long grid_dims[3] = {0, 0, 0};           // dimensions the grid matrix currently has
     std::vector<float> grid_values;
+    OwnedMatrix mesh;                        // surface triangles for jit.gl.mesh
+    std::vector<float> mesh_values;
 };
 
 typedef struct _fluid_compute {
@@ -46,6 +51,9 @@ typedef struct _fluid_compute {
     void* grid_out;        // density field as a 3D float32 matrix, for jit.gl.isosurf
     void* status_out;
     t_symbol* matrix_name;
+    void* mesh_out;        // surface triangles as a 12-plane matrix, for jit.gl.mesh
+    long mesh_on;
+    FluidMeshSpec* mesh;   // the box and settings kept while the mesh is off
     long instances_on;
     long grid_on;
     long grid_dim[3];
@@ -176,6 +184,25 @@ static void fluid_compute_emit_grid(t_fluid_compute* x) {
     outlet_anything(x->grid_out, gensym("jit_matrix"), 1, &a);
 }
 
+// Sends the newest finished surface, if there is one since the last call. The matrix keeps
+// its size while the triangle count wanders; unused cells are zero-area triangles.
+static void fluid_compute_emit_mesh(t_fluid_compute* x) {
+    if (!x->mesh_on || !x->inst) return;
+    InstanceOutputs& io = *x->inst;
+    if (!x->system->download_mesh(io.mesh_values)) return;
+    const long planes = kFluidMeshVertexFloats, step = 1536;
+    const long used = static_cast<long>(io.mesh_values.size() / static_cast<std::size_t>(planes));
+    long cells = io.mesh.cells;
+    if (used > cells || used * 3 < cells || cells < step) cells = (used + used / 8 + step) / step * step;
+    io.mesh_values.resize(static_cast<std::size_t>(cells) * planes, 0.0f);
+    if (!fluid_compute_fill_owned(x, io.mesh, planes, io.mesh_values)) return;
+    t_atom a;
+    atom_setlong(&a, used / 3);
+    fluid_compute_status(x, "triangles", 1, &a);
+    atom_setsym(&a, io.mesh.name);
+    outlet_anything(x->mesh_out, gensym("jit_matrix"), 1, &a);
+}
+
 static void fluid_compute_free_owned(std::vector<OwnedMatrix>& v, std::size_t keep) {
     for (std::size_t i = keep; i < v.size(); ++i)
         if (v[i].matrix) jit_object_free(v[i].matrix);
@@ -270,7 +297,8 @@ static bool fluid_compute_write_matrix(t_fluid_compute* x) {
 
 static void fluid_compute_emit(t_fluid_compute* x) {
     if (!x || !x->system) return;
-    fluid_compute_emit_grid(x);       // right to left: grid, then instances, then the leftmost matrix outlet
+    fluid_compute_emit_mesh(x);
+    fluid_compute_emit_grid(x);       // right to left: mesh, grid, then instances, then the leftmost matrix outlet
     fluid_compute_emit_instances(x);
     if (fluid_compute_write_matrix(x)) {
         t_atom count_atom;
@@ -636,6 +664,141 @@ static void fluid_compute_well(t_fluid_compute* x, t_symbol*, long argc, t_atom*
     x->system->set_well({v[0], v[1], v[2]}, v[3], v[4], v[5]);
 }
 
+// terrain MATRIX X0 Z0 STEP  |  terrain off
+// MATRIX: 2D, one plane, float32; cell (i, k) is the ground's height at (X0 + i STEP, Z0 + k STEP). It is copied.
+static void fluid_compute_terrain(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    if (argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == gensym("off")) {
+        x->system->set_terrain(nullptr);
+        return;
+    }
+    float v[3];
+    if (argc != 4 || atom_gettype(argv) != A_SYM || !fluid_compute_numbers(3, argv + 1, v, 3)) {
+        object_error((t_object*)x, "fluid.compute: terrain MATRIX X0 Z0 STEP  or  terrain off");
+        return;
+    }
+    void* matrix = jit_object_findregistered(atom_getsym(argv));
+    if (!matrix || !jit_object_method(matrix, _jit_sym_class_jit_matrix)) {
+        object_error((t_object*)x, "fluid.compute: no jit.matrix named \"%s\"", atom_getsym(argv)->s_name);
+        return;
+    }
+    const long saved_lock = (long)(t_ptr_int)jit_object_method(matrix, _jit_sym_lock, 1);
+    t_jit_matrix_info info;
+    char* data = nullptr;
+    jit_object_method(matrix, _jit_sym_getinfo, &info);
+    jit_object_method(matrix, _jit_sym_getdata, &data);
+    auto t = std::make_shared<FluidTerrain>();
+    if (data && info.type == _jit_sym_float32 && info.planecount == 1 && info.dimcount == 2 &&
+        info.dim[0] <= kFluidTerrainMaxDim && info.dim[1] <= kFluidTerrainMaxDim) {
+        t->nx = static_cast<int>(info.dim[0]); t->nz = static_cast<int>(info.dim[1]);
+        t->x0 = v[0]; t->z0 = v[1]; t->step = v[2];
+        t->height.reserve(static_cast<std::size_t>(t->nx) * t->nz);
+        for (long k = 0; k < t->nz; ++k)
+            for (long i = 0; i < t->nx; ++i) {
+                float h;
+                std::memcpy(&h, data + k * info.dimstride[1] + i * info.dimstride[0], sizeof h);
+                t->height.push_back(h);
+            }
+    }
+    jit_object_method(matrix, _jit_sym_lock, saved_lock);
+    if (!x->system->set_terrain(t))
+        object_error((t_object*)x, "fluid.compute: terrain needs a 2D one-plane float32 matrix (2 to %d a side, finite) and a step above 0",
+                     static_cast<int>(kFluidTerrainMaxDim));
+    fluid_compute_report_errors(x);
+}
+
+// pool X Z LEVEL: replaces the particles by still fluid filling the hollow around (X, Z) up to LEVEL.  |  pool off
+// Status outlet: pool PARTICLES OVERFLOW (1 if the fluid would run over the edge of the terrain).
+static void fluid_compute_pool(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system) return;
+    if (argc == 1 && atom_gettype(argv) == A_SYM && atom_getsym(argv) == gensym("off")) {
+        x->system->clear_pool();
+        return;
+    }
+    float v[3];
+    if (!fluid_compute_numbers(argc, argv, v, 3)) {
+        object_error((t_object*)x, "fluid.compute: pool X Z LEVEL  or  pool off");
+        return;
+    }
+    const auto fill = x->system->fill_pool(v[0], v[1], v[2]);
+    if (!fill.particles)
+        object_error((t_object*)x, "fluid.compute: no pool: needs a terrain with ground below that level at X Z, and at most a million particles");
+    fluid_compute_report_errors(x);
+    t_atom a[2];
+    atom_setlong(a, static_cast<t_atom_long>(fill.particles));
+    atom_setlong(a + 1, fill.overflow ? 1 : 0);
+    fluid_compute_status(x, "pool", 2, a);
+}
+
+static void fluid_compute_apply_mesh(t_fluid_compute* x) {
+    FluidMeshSpec spec = *x->mesh;
+    if (!x->mesh_on) spec.max_triangles = 0;
+    x->system->set_mesh(spec);
+    fluid_compute_report_errors(x);
+}
+
+// mesh 0|1: builds the fluid's surface (on the GPU with backend gpu) and sends it from the rightmost outlet.
+static void fluid_compute_mesh(t_fluid_compute* x, t_atom_long on) {
+    if (!x || !x->system || !x->mesh) return;
+    x->mesh_on = on ? 1 : 0;
+    fluid_compute_apply_mesh(x);
+}
+
+// meshbox X0 Y0 Z0 CELL NX NY NZ [MAX_TRIANGLES]: where to look for the surface, and how finely.
+static void fluid_compute_meshbox(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system || !x->mesh) return;
+    float v[8];
+    bool ok = (argc == 7 || argc == 8) && fluid_compute_numbers(argc, argv, v, argc) && v[3] > 0.0f;
+    double points = 1.0;
+    for (int a = 4; ok && a < 7; ++a) { ok = v[a] >= 2.0f && v[a] <= kFluidMeshMaxDim; points *= std::floor(v[a]); }
+    if (ok && argc == 8) ok = v[7] >= 1.0f && v[7] <= kFluidMeshMaxTriangles;
+    if (!ok || points > kFluidMeshMaxPoints) {
+        object_error((t_object*)x, "fluid.compute: meshbox X0 Y0 Z0 CELL NX NY NZ [MAX_TRIANGLES] (2 to %d points a side, %d in all, %d triangles)",
+                     static_cast<int>(kFluidMeshMaxDim), static_cast<int>(kFluidMeshMaxPoints), static_cast<int>(kFluidMeshMaxTriangles));
+        return;
+    }
+    FluidMeshSpec& m = *x->mesh;
+    m.x0 = v[0]; m.y0 = v[1]; m.z0 = v[2]; m.cell = v[3];
+    m.nx = static_cast<int>(v[4]); m.ny = static_cast<int>(v[5]); m.nz = static_cast<int>(v[6]);
+    if (argc == 8) m.max_triangles = static_cast<std::uint32_t>(v[7]);
+    if (x->mesh_on) fluid_compute_apply_mesh(x);
+}
+
+// meshshape RADIUS ISO DROP: smoothing radius in particle spacings, level of the surface, size of lone drops.
+static void fluid_compute_meshshape(t_fluid_compute* x, double radius, double iso, double drop) {
+    if (!x || !x->system || !x->mesh) return;
+    x->mesh->radius = static_cast<float>(radius); x->mesh->iso = static_cast<float>(iso); x->mesh->drop = static_cast<float>(drop);
+    if (x->mesh_on) fluid_compute_apply_mesh(x);
+}
+
+// glow G0 [G1 G2 G3]: light each fluid adds to its own surface (the mesh's vertex colour).
+static void fluid_compute_glow(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
+    if (!x || !x->system || !x->mesh) return;
+    float v[4] = {0, 0, 0, 0};
+    if (argc < 1 || argc > 4 || !fluid_compute_numbers(argc, argv, v, argc)) {
+        object_error((t_object*)x, "fluid.compute: glow takes one to four numbers, one for each fluid");
+        return;
+    }
+    for (int i = 0; i < 4; ++i) x->mesh->glow[i] = v[i];
+    if (x->mesh_on) fluid_compute_apply_mesh(x);
+}
+
+// bench N: runs N steps, waiting for the GPU each time, and reports the mean as bench_ms. The mesh counts if it is on.
+static void fluid_compute_bench(t_fluid_compute* x, t_atom_long steps) {
+    if (!x || !x->system || !x->inst) return;
+    const long n = static_cast<long>(std::clamp<t_atom_long>(steps, 1, 2000));
+    x->system->positions();  // finish what is under way
+    const auto start = std::chrono::steady_clock::now();
+    for (long i = 0; i < n; ++i) {
+        x->system->step(x->dt);
+        if (x->mesh_on) x->system->download_mesh(x->inst->mesh_values, true);
+        else x->system->positions();
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / n;
+    fluid_compute_report_errors(x);
+    fluid_compute_status_float(x, "bench_ms", ms);
+}
+
 static void fluid_compute_info(t_fluid_compute* x) {
     if (!x || !x->system) return;
     const FluidStepStats& st = x->system->stats();
@@ -663,7 +826,7 @@ static void fluid_compute_info(t_fluid_compute* x) {
 static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, char* s) {
     if (m == ASSIST_INLET) {
         snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, instances, "
-                         "objects, shapes, phases, phase, fill, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, body, clearbodies, emit, info");
+                         "objects, shapes, phases, phase, fill, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, body, clearbodies, terrain, pool, mesh, meshbox, meshshape, glow, bench, emit, info");
         return;
     }
     switch (a) {
@@ -672,6 +835,7 @@ static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, 
         case 2: snprintf(s, 256, "instance rotate: degrees + axis (shape index first when shapes > 1)"); break;
         case 3: snprintf(s, 256, "instance scale (shape index first when shapes > 1)"); break;
         case 4: snprintf(s, 256, "jit_matrix: density field for jit.gl.isosurf (grid 1)"); break;
+        case 6: snprintf(s, 256, "jit_matrix: surface triangles for jit.gl.mesh @draw_mode triangles (mesh 1)"); break;
         default: snprintf(s, 256, "status messages"); break;
     }
 }
@@ -680,6 +844,7 @@ static void fluid_compute_free(t_fluid_compute* x) {
     if (x->inst) {
         for (auto* v : {&x->inst->pos, &x->inst->rot, &x->inst->scl}) fluid_compute_free_owned(*v, 0);
         if (x->inst->grid.matrix) jit_object_free(x->inst->grid.matrix);
+        if (x->inst->mesh.matrix) jit_object_free(x->inst->mesh.matrix);
         delete x->inst;
         x->inst = nullptr;
     }
@@ -687,6 +852,8 @@ static void fluid_compute_free(t_fluid_compute* x) {
     x->system = nullptr;
     delete x->parts;
     x->parts = nullptr;
+    delete x->mesh;
+    x->mesh = nullptr;
 }
 
 static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
@@ -695,6 +862,8 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     x->system = nullptr;
     x->inst = nullptr;
     x->parts = nullptr;
+    x->mesh = nullptr;
+    x->mesh_on = 0;
     x->matrix_name = gensym("fluid_positions");
     x->instances_on = 1;
     x->grid_on = 0;
@@ -709,12 +878,15 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     x->system = new (std::nothrow) ParticleSystem(static_cast<std::uint32_t>(count));
     x->inst = new (std::nothrow) InstanceOutputs();
     x->parts = new (std::nothrow) std::vector<FluidProp>();
-    if (!x->system || !x->inst || !x->parts) {
+    x->mesh = new (std::nothrow) FluidMeshSpec();
+    if (x->mesh) x->mesh->max_triangles = 8000;
+    if (!x->system || !x->inst || !x->parts || !x->mesh) {
         object_free(x);  // runs fluid_compute_free, which deletes whatever was allocated
         return nullptr;
     }
 
-    // Max creates outlets right to left: status is rightmost, the particle matrix leftmost.
+    // Max creates outlets right to left: the mesh is rightmost (so older patch cords keep their outlets), the particle matrix leftmost.
+    x->mesh_out = outlet_new((t_object*)x, nullptr);
     x->status_out = outlet_new((t_object*)x, nullptr);
     x->grid_out = outlet_new((t_object*)x, nullptr);
     x->inst_scl_out = outlet_new((t_object*)x, nullptr);
@@ -785,6 +957,13 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_bodymake, "bodymake", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_bodydrop, "bodydrop", A_LONG, 0);
     fluid_compute_add(c, (method)fluid_compute_poses, "poses", 0);
+    fluid_compute_add(c, (method)fluid_compute_terrain, "terrain", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_pool, "pool", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_mesh, "mesh", A_LONG, 0);
+    fluid_compute_add(c, (method)fluid_compute_meshbox, "meshbox", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_meshshape, "meshshape", A_FLOAT, A_FLOAT, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_glow, "glow", A_GIMME, 0);
+    fluid_compute_add(c, (method)fluid_compute_bench, "bench", A_LONG, 0);
     class_register(CLASS_BOX, c);
     fluid_compute_class = c;
 }

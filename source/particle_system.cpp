@@ -14,6 +14,7 @@ ParticleSystem::ParticleSystem(std::uint32_t count) : solver_(make_cpu_fluid_sol
 }
 
 void ParticleSystem::resize(std::uint32_t count) {
+    pool_.clear();
     count_ = std::clamp<std::uint32_t>(count, 1, 1000000);
     reset();
 }
@@ -31,6 +32,7 @@ void ParticleSystem::reset() {
                               solver_->config().bounds_min + spacing);
     std::vector<FluidParticle> particles(count);
     positions_.resize(count);
+    positions_stale_ = false;
     for (std::size_t i = 0; i < count; ++i) {
         const auto ix = static_cast<std::uint32_t>(i % side);
         const auto iy = static_cast<std::uint32_t>((i / side) % side);
@@ -39,6 +41,7 @@ void ParticleSystem::reset() {
         p.px = (static_cast<float>(ix) - 0.5f * static_cast<float>(side - 1)) * spacing;
         p.py = y0 + static_cast<float>(iy) * spacing;
         p.pz = (static_cast<float>(iz) - 0.5f * static_cast<float>(side - 1)) * spacing;
+        if (i < pool_.size()) { p.px = pool_[i].x; p.py = pool_[i].y; p.pz = pool_[i].z; }
         p.vx = p.vy = p.vz = 0.0f;
         p.density = p.pressure = 0.0f;
         positions_[i] = {p.px, p.py, p.pz};
@@ -75,6 +78,7 @@ void ParticleSystem::apply_object_layout(std::vector<FluidRenderState>& state) c
 }
 
 void ParticleSystem::deal_phases(std::vector<FluidRenderState>& state) const {
+    refresh_positions();
     std::uint32_t phases = solver_->config().phase_count;
     const std::size_t n = std::min({state.size(), positions_.size(), static_cast<std::size_t>(count_)});
     if (phases <= 1 || n == 0) return;
@@ -351,7 +355,7 @@ void ParticleSystem::remove_body(int tag) {
         d.qx = st.qx; d.qy = st.qy; d.qz = st.qz; d.qw = st.qw;
         if (solver_->add_body(d)) body_visuals_.push_back(keep[b]);
     }
-    refresh_positions();
+    positions_stale_ = true;
 }
 
 std::vector<ParticleSystem::BodyPose> ParticleSystem::body_poses() const {
@@ -374,7 +378,7 @@ std::vector<ParticleSystem::BodyPose> ParticleSystem::body_poses() const {
 void ParticleSystem::clear_bodies() {
     solver_->clear_bodies();
     body_visuals_.clear();
-    refresh_positions();
+    positions_stale_ = true;
 }
 
 void ParticleSystem::set_stirrer(float x, float z, float radius) {
@@ -404,6 +408,68 @@ void ParticleSystem::clear_ghosts() {
     auto config = solver_->config();
     for (int i = 0; i < kFluidMaxGhosts; ++i) config.ghosts[i] = ghost_target_[i] = FluidGhost{};
     solver_->set_config(config);
+}
+
+bool ParticleSystem::set_terrain(std::shared_ptr<const FluidTerrain> terrain) {
+    const bool ok = !terrain || fluid_terrain_valid(*terrain);
+    auto config = solver_->config();
+    config.terrain = ok ? std::move(terrain) : nullptr;
+    solver_->set_config(config);
+    return ok;
+}
+
+void ParticleSystem::set_mesh(const FluidMeshSpec& spec) {
+    auto config = solver_->config();
+    config.mesh = spec;
+    solver_->set_config(config);
+}
+
+ParticleSystem::PoolFill ParticleSystem::fill_pool(float x, float z, float level) {
+    PoolFill result;
+    const FluidSPHConfig& c = solver_->config();
+    if (!c.terrain || !std::isfinite(x + z + level)) return result;
+    const FluidTerrain& t = *c.terrain;
+    const float s = c.particle_spacing;
+    // Columns one spacing apart, within the terrain and the box.
+    const float lo_x = std::max(t.x0, c.bounds_min), hi_x = std::min(t.x0 + t.step * static_cast<float>(t.nx - 1), c.bounds_max);
+    const float lo_z = std::max(t.z0, c.bounds_min), hi_z = std::min(t.z0 + t.step * static_cast<float>(t.nz - 1), c.bounds_max);
+    if (!(hi_x > lo_x && hi_z > lo_z)) return result;
+    const long nx = static_cast<long>((hi_x - lo_x) / s), nz = static_cast<long>((hi_z - lo_z) / s);
+    if (nx < 1 || nz < 1 || nx > 4096 || nz > 4096) return result;
+    std::vector<unsigned char> seen(static_cast<std::size_t>(nx) * nz, 0);
+    auto ground = [&](long i, long k) {
+        return fluid_terrain_height(t, lo_x + (static_cast<float>(i) + 0.5f) * s, lo_z + (static_cast<float>(k) + 0.5f) * s);
+    };
+    const long i0 = std::clamp(static_cast<long>((x - lo_x) / s), 0L, nx - 1), k0 = std::clamp(static_cast<long>((z - lo_z) / s), 0L, nz - 1);
+    if (ground(i0, k0) >= level) return result;
+    std::vector<std::pair<long, long>> open{{i0, k0}};
+    seen[static_cast<std::size_t>(k0) * nx + i0] = 1;
+    std::vector<FluidVec3> at;
+    while (!open.empty()) {
+        const auto [i, k] = open.back();
+        open.pop_back();
+        // From the surface down, so that the pool starts level. Every lattice point above ground counts, so the pool gets
+        // the volume of the hollow; the lowest ones are lifted a little off the ground.
+        const float floor = std::max(ground(i, k), c.bounds_min);
+        for (float y = level - 0.5f * s; y >= floor; y -= s)
+            at.push_back({lo_x + (static_cast<float>(i) + 0.5f) * s, std::max(y, floor + 0.3f * s), lo_z + (static_cast<float>(k) + 0.5f) * s});
+        if (at.size() > 1000000) return result;
+        if (i == 0 || k == 0 || i == nx - 1 || k == nz - 1) result.overflow = true;
+        const long next[4][2] = {{i - 1, k}, {i + 1, k}, {i, k - 1}, {i, k + 1}};
+        for (const auto& q : next) {
+            if (q[0] < 0 || q[1] < 0 || q[0] >= nx || q[1] >= nz) continue;
+            unsigned char& mark = seen[static_cast<std::size_t>(q[1]) * nx + q[0]];
+            if (mark || ground(q[0], q[1]) >= level) continue;
+            mark = 1;
+            open.push_back({q[0], q[1]});
+        }
+    }
+    if (at.empty()) return result;
+    pool_ = std::move(at);
+    count_ = pool_.size();
+    reset();
+    result.particles = static_cast<std::uint32_t>(count_);
+    return result;
 }
 
 void ParticleSystem::set_well(const FluidVec3& at, float strength, float radius, float swirl) {
@@ -500,7 +566,7 @@ void ParticleSystem::step(float dt) {
         solver_->set_config(config);
     }
     solver_->step(dt);
-    refresh_positions();
+    positions_stale_ = true;  // fetched when somebody asks, so a patch that only draws the mesh never waits
     if (backend_ != FluidBackend::Cpu && solver_->last_error()[0] != '\0')
         fall_back_to_cpu(solver_->last_error());
 }
@@ -515,7 +581,9 @@ void ParticleSystem::fall_back_to_cpu(const std::string& reason) {
     reset();
 }
 
-void ParticleSystem::refresh_positions() {
+void ParticleSystem::refresh_positions() const {
+    if (!positions_stale_) return;
+    positions_stale_ = false;
     solver_->download_positions(positions_);
     if (positions_.size() > count_) positions_.resize(count_);  // rigid-body samples are not part of the particle output
 }
@@ -562,7 +630,7 @@ bool ParticleSystem::set_backend(FluidBackend backend, std::string* error) {
     }
     solver_ = std::move(next);
     backend_ = backend;
-    refresh_positions();
+    positions_stale_ = true;
     return true;
 }
 
@@ -608,6 +676,7 @@ void ParticleSystem::set_grid_range(float lo, float hi) {
 }
 
 bool ParticleSystem::build_density_grid(int nx, int ny, int nz, std::vector<float>& out) const {
+    refresh_positions();
     FluidGridSpec spec;
     spec.nx = nx; spec.ny = ny; spec.nz = nz;
     const bool own = grid_hi_ > grid_lo_;
@@ -680,6 +749,9 @@ std::uint32_t ParticleSystem::count() const noexcept {
     return static_cast<std::uint32_t>(count_);
 }
 
-const std::vector<FluidVec3>& ParticleSystem::positions() const noexcept { return positions_; }
+const std::vector<FluidVec3>& ParticleSystem::positions() const noexcept {
+    try { refresh_positions(); } catch (...) {}
+    return positions_;
+}
 const FluidSPHConfig& ParticleSystem::config() const noexcept { return solver_->config(); }
 const FluidStepStats& ParticleSystem::stats() const noexcept { return solver_->stats(); }

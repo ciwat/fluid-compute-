@@ -85,6 +85,13 @@ CBUFFER_BEGIN
     float4 gGhostVel[16];
     float gSeparation; uint gEmitPhase; float gPropMargin; uint gPadPhase1;
     float4 gPhase[4];  // density ratio, viscosity, flow index, share of gravity
+    float gTerX; float gTerZ; float gTerStep; uint gPadTer1;         // the ground: see fluid_terrain.h
+    uint gTerNx; uint gTerNz; uint gPadTer2; uint gPadTer3;
+    float gMeshX; float gMeshY; float gMeshZ; float gMeshCell;       // the surface mesh: see fluid_surface_mesh.h
+    uint gMeshNx; uint gMeshNy; uint gMeshNz; uint gMeshMaxTris;
+    float gMeshRadius; float gMeshNorm; float gMeshIso; float gMeshDrop;
+    uint gMeshHidden; float gMeshLonely; uint gPadMesh1; uint gPadMesh2;
+    float4 gMeshGlow;
 CBUFFER_END
 
 RWStructuredBuffer<Particle> gA REG(u0);
@@ -92,17 +99,27 @@ RWStructuredBuffer<Particle> gB REG(u1);
 RWStructuredBuffer<int>      gHead REG(u2);
 RWStructuredBuffer<int>      gNext REG(u3);
 RWStructuredBuffer<uint>     gStats REG(u4);   // [0]=max speed bits, [1]=density sum (x64 fixed point), [4..]=body states
+// D3D11 allows 8 UAVs, and all are taken. The mesh kernels are compiled with FLUID_MESH defined and use
+// slots 5 and 7 for buffers of their own; the C++ tests see both sets.
+#if defined(__cplusplus) || !defined(FLUID_MESH)
 RWStructuredBuffer<float>    gPos REG(u5);     // packed xyz, 3 floats per particle
+RWStructuredBuffer<Instance> gInst REG(u7);    // packed per-particle readback record
+#endif
+#if defined(__cplusplus) || defined(FLUID_MESH)
+RWStructuredBuffer<float4>   gField REG(u5);   // density of each fluid at the sample points of the mesh box
+RWStructuredBuffer<uint>     gMesh REG(u7);    // [0] triangles wanted; from [12], 12 floats a vertex
+#endif
 RWStructuredBuffer<RenderState> gR REG(u6);    // orientation, spin, scale, shape, flags
-RWStructuredBuffer<Instance> gInst REG(u7);    // packed per-particle readback record (D3D11 allows 8 UAVs)
 // Read-only body data: per sample k, [4k..4k+3] = body-frame x, y, z and the body index;
 // then per body b, from 4*gSampleCount + 18b: inertia (9, row-major) and its inverse (9).
 StructuredBuffer<float>      gBodyData REG(t0);
 // Static props, 24 floats each: the layout of FluidProp.
 StructuredBuffer<float>      gProps REG(t1);
+StructuredBuffer<float>      gTerrain REG(t2);  // heights, x running fastest
 
 // Repeats fluid_prop_distance().
-float PropDistance(uint o, float x, float y, float z) {
+)HLSL"
+    R"HLSL(float PropDistance(uint o, float x, float y, float z) {
     float rx = x - gProps[o + 0u]; float ry = y - gProps[o + 1u]; float rz = z - gProps[o + 2u];
     float qx = -gProps[o + 4u]; float qy = -gProps[o + 5u]; float qz = -gProps[o + 6u]; float qw = gProps[o + 7u];
     float tx = 2.0f * (qy * rz - qz * ry); float ty = 2.0f * (qz * rx - qx * rz); float tz = 2.0f * (qx * ry - qy * rx);
@@ -118,8 +135,7 @@ float PropDistance(uint o, float x, float y, float z) {
     } else if (kind == 1u) {
         float dx = abs(px) - a; float dy = abs(py) - b; float dz = abs(pz) - c;
         float ox = max(dx, 0.0f); float oy = max(dy, 0.0f); float oz = max(dz, 0.0f);
-)HLSL"
-    R"HLSL(        result = sqrt(ox * ox + oy * oy + oz * oz) + min(max(dx, max(dy, dz)), 0.0f);
+        result = sqrt(ox * ox + oy * oy + oz * oz) + min(max(dx, max(dy, dz)), 0.0f);
     } else if (kind == 2u) {
         float yy = py - clamp(py, -b, b);
         result = sqrt(radial * radial + yy * yy) - a;
@@ -171,7 +187,8 @@ float4 PropNormal(uint o, float x, float y, float z) {
     return n;
 }
 
-// gFlags: bit 0 clamps negative pressure, bit 1 turns on the wall boundary terms.
+// gFlags: bit 0 clamps negative pressure, bit 1 turns on the wall boundary terms, bit 2 per-particle viscosity,
+// bit 3 several fluids, bit 4 terrain.
 // WallDensityFraction / WallForceFactor repeat fluid_wall_density_fraction / fluid_wall_force_factor
 // in fluid_sph_common.cpp (the half-space integrals of the poly6 kernel and the spiky gradient).
 float WallDensityFraction(float d) {
@@ -185,6 +202,29 @@ float WallForceFactor(float d) {
     float x = clamp(d / gH, 0.0f, 1.0f);
     float u = 1.0f - x;
     return 1.5f * u * u * u * u * (1.0f + 4.0f * x) / gH;
+}
+
+float WallDragFactor(float d) {  // repeats fluid_wall_drag_factor()
+    float x = clamp(d / gH, 0.0f, 1.0f);
+    return max(7.5f * (1.0f - x * (2.0f - x * x * (2.0f - x))), 0.0f) / (gH * gH);
+}
+
+// Repeats fluid_terrain_distance(): xyz = the way up from the slope, w = distance to it.
+float4 TerrainDistance(float x, float y, float z) {
+    float u = clamp((x - gTerX) / gTerStep, 0.0f, (float)(gTerNx - 1u));
+    float v = clamp((z - gTerZ) / gTerStep, 0.0f, (float)(gTerNz - 1u));
+    uint i = min((uint)u, gTerNx - 2u); uint j = min((uint)v, gTerNz - 2u);
+    float a = u - (float)i; float b = v - (float)j;
+    uint q = j * gTerNx + i;
+    float h00 = gTerrain[q]; float h10 = gTerrain[q + 1u];
+    float h01 = gTerrain[q + gTerNx]; float h11 = gTerrain[q + gTerNx + 1u];
+    float gx = ((h10 - h00) * (1.0f - b) + (h11 - h01) * b) / gTerStep;
+    float gz = ((h01 - h00) * (1.0f - a) + (h11 - h10) * a) / gTerStep;
+    float h = (h00 * (1.0f - a) + h10 * a) * (1.0f - b) + (h01 * (1.0f - a) + h11 * a) * b;
+    float inv = 1.0f / sqrt(1.0f + gx * gx + gz * gz);
+    float4 n;
+    n.x = -gx * inv; n.y = inv; n.z = -gz * inv; n.w = (y - h) * inv;
+    return n;
 }
 
 int CellCoord(float v) {
@@ -202,7 +242,8 @@ KERNEL(CSEmit) {
     uint k = DTid.x;
     if (k >= gEmitCount || gFluidCount == 0u) return;
     uint i = (gEmitFirst + k) % gFluidCount;
-    float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
+)HLSL"
+    R"HLSL(    float vx = gEmitVx; float vy = gEmitVy; float vz = gEmitVz;
     float inv = 1.0f / max(sqrt(vx * vx + vy * vy + vz * vz), 1.0e-6f);
     float dx = vx * inv; float dy = vy * inv; float dz = vz * inv;
     float ux = 0.0f; float uy = dz; float uz = -dy;
@@ -269,8 +310,7 @@ KERNEL(CSDensity) {
 
     uint seen[27];
     uint nseen = 0u;
-)HLSL"
-    R"HLSL(    float sum = 0.0f;
+    float sum = 0.0f;
     for (int dz = -1; dz <= 1; ++dz) {
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx) {
@@ -312,6 +352,10 @@ KERNEL(CSDensity) {
         if (dhi1 < gH) rho_sum += gRest * WallDensityFraction(dhi1);
         if (dlo2 < gH) rho_sum += gRest * WallDensityFraction(dlo2);
         if (dhi2 < gH) rho_sum += gRest * WallDensityFraction(dhi2);
+        if ((gFlags & 16u) != 0u) {
+            float d = TerrainDistance(pi.px, pi.py, pi.pz).w;
+            if (d < gH) rho_sum += gRest * WallDensityFraction(d);
+        }
     }
     float rho = max(rho_sum, gRest * 1.0e-4f);
     pi.density = rho;
@@ -346,7 +390,8 @@ KERNEL(CSDensity) {
                         uint guard = 0u;
                         while (j >= 0 && guard < gCount) {
                             guard = guard + 1u;
-                            Particle pj = gA[j];
+)HLSL"
+    R"HLSL(                            Particle pj = gA[j];
                             float rx = pi.px - pj.px;
                             float ry = pi.py - pj.py;
                             float rz = pi.pz - pj.pz;
@@ -398,8 +443,7 @@ KERNEL(CSForce) {
     // density, so its pressure acceleration is scaled by 1/r (gravity is unscaled).
     float pmul = 1.0f;
     if (isObject) pmul = 1.0f / clamp(gR[i].densityRatio, 0.05f, 20.0f);
-)HLSL"
-    R"HLSL(    // With several fluids the phase's ratio applies instead, to pressure and viscosity alike.
+    // With several fluids the phase's ratio applies instead, to pressure and viscosity alike.
     bool mixed = (gFlags & 8u) != 0u && !isBody;
     uint phase = (gR[i].flags >> 8) & 3u;
     float vmul = 1.0f;
@@ -467,7 +511,8 @@ KERNEL(CSForce) {
                                 ay += visc * (pj.vy - pi.vy);
                                 az += visc * (pj.vz - pi.vz);
                             }
-                        }
+)HLSL"
+    R"HLSL(                        }
                         j = gNext[j];
                     }
                 }
@@ -475,6 +520,13 @@ KERNEL(CSForce) {
         }
     }
 
+    if ((gFlags & 18u) == 18u) {  // the ground holds on to the fluid
+        float d = TerrainDistance(pi.px, pi.py, pi.pz).w;
+        if (d < gH) {
+            float grip = mui / rhoi * WallDragFactor(d) * vmul;
+            ax -= grip * pi.vx; ay -= grip * pi.vy; az -= grip * pi.vz;
+        }
+    }
     if ((gFlags & 2u) != 0u && pi.pressure > 0.0f) {
         // Pressure of the virtual fluid beyond each wall, mirrored from this particle.
         float pf = gRest * (pi.pressure / (rhoi * rhoi) + pi.pressure / (gRest * gRest)) * vmul;
@@ -487,6 +539,13 @@ KERNEL(CSForce) {
         if (dhi1 < gH) ay -= pf * WallForceFactor(dhi1);
         if (dlo2 < gH) az += pf * WallForceFactor(dlo2);
         if (dhi2 < gH) az -= pf * WallForceFactor(dhi2);
+        if ((gFlags & 16u) != 0u) {
+            float4 n = TerrainDistance(pi.px, pi.py, pi.pz);
+            if (n.w < gH) {
+                float f = pf * WallForceFactor(n.w);
+                ax += f * n.x; ay += f * n.y; az += f * n.z;
+            }
+        }
     }
 
     if (isBody) {
@@ -522,8 +581,7 @@ KERNEL(CSForce) {
             if (fade > 0.0f) {
                 float k = pull * fade / max(d, 0.3f);
                 float turn = swirl * fade / max(d, 0.3f);
-)HLSL"
-    R"HLSL(                ax += -k * cx + turn * cz - 1.5f * fade * pi.vx;
+                ax += -k * cx + turn * cz - 1.5f * fade * pi.vx;
                 ay += -k * cy - 1.5f * fade * pi.vy;
                 az += -k * cz - turn * cx - 1.5f * fade * pi.vz;
             }
@@ -578,7 +636,20 @@ KERNEL(CSForce) {
                 float sy = gProps[o + 21u] + wz * ox - wx * oz;
                 float sz = gProps[o + 22u] + wx * oy - wy * ox;
                 float vn = (pi.vx - sx) * n.x + (pi.vy - sy) * n.y + (pi.vz - sz) * n.z;
-                if (vn < 0.0f) { pi.vx -= vn * n.x; pi.vy -= vn * n.y; pi.vz -= vn * n.z; }
+)HLSL"
+    R"HLSL(                if (vn < 0.0f) { pi.vx -= vn * n.x; pi.vy -= vn * n.y; pi.vz -= vn * n.z; }
+            }
+        }
+    }
+
+    if ((gFlags & 16u) != 0u) {  // repeats fluid_terrain_push()
+        float4 n = TerrainDistance(pi.px, pi.py, pi.pz);
+        if (n.w < 0.0f) {
+            pi.px -= n.w * n.x; pi.py -= n.w * n.y; pi.pz -= n.w * n.z;
+            float vn = pi.vx * n.x + pi.vy * n.y + pi.vz * n.z;
+            if (vn < 0.0f) {
+                float k = (1.0f + gRestitution) * vn;
+                pi.vx -= k * n.x; pi.vy -= k * n.y; pi.vz -= k * n.z;
             }
         }
     }
@@ -639,8 +710,7 @@ KERNEL(CSBodyIntegrate) {
     float mass = asfloat(gStats[w + 13u]);
     uint first = gStats[w + 14u];
     uint count = gStats[w + 15u];
-)HLSL"
-    R"HLSL(    uint base = first - gFluidCount;      // first sample's index in gBodyData
+    uint base = first - gFluidCount;      // first sample's index in gBodyData
     uint cst = 4u * gSampleCount + 18u * b;
 
     // R from the current orientation (row-major, as mat_from_quat)
@@ -686,7 +756,8 @@ KERNEL(CSBodyIntegrate) {
     u0 = r00 * ex + r10 * ey + r20 * ez;
     u1 = r01 * ex + r11 * ey + r21 * ez;
     u2 = r02 * ex + r12 * ey + r22 * ez;
-    j0 = gBodyData[cst + 9u] * u0 + gBodyData[cst + 10u] * u1 + gBodyData[cst + 11u] * u2;
+)HLSL"
+    R"HLSL(    j0 = gBodyData[cst + 9u] * u0 + gBodyData[cst + 10u] * u1 + gBodyData[cst + 11u] * u2;
     j1 = gBodyData[cst + 12u] * u0 + gBodyData[cst + 13u] * u1 + gBodyData[cst + 14u] * u2;
     j2 = gBodyData[cst + 15u] * u0 + gBodyData[cst + 16u] * u1 + gBodyData[cst + 17u] * u2;
     wx += (r00 * j0 + r01 * j1 + r02 * j2) * gDt;
@@ -736,13 +807,12 @@ KERNEL(CSBodyIntegrate) {
     else if (pz + hi2 > gBoundsMax) { pz = gBoundsMax - hi2; if (vz > 0.0f) vz = -vz * gRestitution; contact = true; }
     if (contact) { wx *= 0.95f; wy *= 0.95f; wz *= 0.95f; }  // crude wall friction on spin
 
-    if (gPropCount > 0u) {  // shift the body out by its deepest sample, bounce its velocity
+    if (gPropCount > 0u || (gFlags & 16u) != 0u) {  // shift the body out by its deepest sample, bounce its velocity
         float margin = gPropMargin;
         float depth = 0.0f; float nx = 0.0f; float ny = 1.0f; float nz = 0.0f;
         for (uint k3 = 0u; k3 < count; ++k3) {
             float lx3 = gBodyData[4u * (base + k3) + 0u];
-)HLSL"
-    R"HLSL(            float ly3 = gBodyData[4u * (base + k3) + 1u];
+            float ly3 = gBodyData[4u * (base + k3) + 1u];
             float lz3 = gBodyData[4u * (base + k3) + 2u];
             float x3 = px + r00 * lx3 + r01 * ly3 + r02 * lz3;
             float y3 = py + r10 * lx3 + r11 * ly3 + r12 * lz3;
@@ -756,6 +826,10 @@ KERNEL(CSBodyIntegrate) {
                         depth = d; nx = n.x; ny = n.y; nz = n.z;
                     }
                 }
+            }
+            if ((gFlags & 16u) != 0u) {
+                float4 n = TerrainDistance(x3, y3, z3);
+                if (margin - n.w > depth) { depth = margin - n.w; nx = n.x; ny = n.y; nz = n.z; }
             }
         }
         if (depth > 0.0f) {
@@ -790,7 +864,8 @@ KERNEL(CSBodySamples) {
     float ly = gBodyData[4u * k + 1u];
     float lz = gBodyData[4u * k + 2u];
     uint w = 4u + 16u * (uint)gBodyData[4u * k + 3u];
-    float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]);
+)HLSL"
+    R"HLSL(    float qx = asfloat(gStats[w + 6u]); float qy = asfloat(gStats[w + 7u]);
     float qz = asfloat(gStats[w + 8u]); float qw = asfloat(gStats[w + 9u]);
     float wx = asfloat(gStats[w + 10u]); float wy = asfloat(gStats[w + 11u]); float wz = asfloat(gStats[w + 12u]);
     float rx = (1.0f - 2.0f * (qy * qy + qz * qz)) * lx + 2.0f * (qx * qy - qz * qw) * ly + 2.0f * (qx * qz + qy * qw) * lz;
@@ -806,6 +881,7 @@ KERNEL(CSBodySamples) {
     gA[i] = p;
 }
 
+#if defined(__cplusplus) || !defined(FLUID_MESH)
 KERNEL(CSPack) {
     uint i = DTid.x;
     if (i >= gCount) return;
@@ -822,4 +898,241 @@ KERNEL(CSPack) {
     inst.shape = rs.shape; inst.flags = rs.flags;
     gInst[i] = inst;
 }
+#endif
+
+#if defined(__cplusplus) || defined(FLUID_MESH)
+// ---- surface mesh -------------------------------------------------------------
+// Repeats fluid_surface_mesh(). Run after CSClear and CSBuild have hashed the final positions:
+// CSField -> CSMesh -> CSDrops. Triangles land in any order.
+float WallShare(float d) {  // fluid_wall_density_fraction() for the mesh radius
+    float x = clamp(d / gMeshRadius, 0.0f, 1.0f);
+    float x2 = x * x;
+    float p = x * (1.0f - x2 * (4.0f / 3.0f - x2 * (6.0f / 5.0f - x2 * (4.0f / 7.0f - x2 / 9.0f))));
+    return max(0.5f - (315.0f / 256.0f) * p, 0.0f);
+}
+
+uint PhaseOf(uint i) {
+    uint k = 0u;
+    if ((gFlags & 8u) != 0u) k = (gR[i].flags >> 8) & 3u;
+    return k;
+}
+
+uint FieldIndex(uint i, uint j, uint k) { return i + gMeshNx * (j + gMeshNy * k); }
+
+float FieldTotal(uint i, uint j, uint k) {
+    float4 f = gField[FieldIndex(i, j, k)];
+    return f.x + f.y + f.z + f.w;
+}
+
+KERNEL(CSField) {
+    uint index = DTid.x;
+    if (index == 0u) gMesh[0] = 0u;
+    if (index >= gMeshNx * gMeshNy * gMeshNz) return;
+    float x = gMeshX + (float)(index % gMeshNx) * gMeshCell;
+    float y = gMeshY + (float)((index / gMeshNx) % gMeshNy) * gMeshCell;
+    float z = gMeshZ + (float)(index / (gMeshNx * gMeshNy)) * gMeshCell;
+    float4 sum;
+    sum.x = 0.0f; sum.y = 0.0f; sum.z = 0.0f; sum.w = 0.0f;
+    float open = 1.0f;
+    bool buried = false;
+    if ((gFlags & 16u) != 0u) {
+        float d = TerrainDistance(x, y, z).w;
+        if (d >= 0.0f) open = 1.0f - WallShare(d); else open = WallShare(-d);
+        buried = open <= 0.0f;  // no particle can reach this deep
+        open = max(open, 0.12f);
+    }
+    if (!buried) {
+        int cx = CellCoord(x); int cy = CellCoord(y); int cz = CellCoord(z);
+        float invr2 = 1.0f / (gMeshRadius * gMeshRadius);
+        uint seen[27];
+        uint nseen = 0u;
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    uint key = HashCell(cx + dx, cy + dy, cz + dz);
+                    bool dup = false;
+                    for (uint s = 0u; s < nseen; ++s) {
+                        if (seen[s] == key) dup = true;
+                    }
+                    if (!dup) {
+                        seen[nseen] = key;
+                        nseen = nseen + 1u;
+                        int j = gHead[key];
+                        uint guard = 0u;
+                        while (j >= 0 && guard < gCount) {
+                            guard = guard + 1u;
+                            if ((uint)j < gFluidCount) {
+                                Particle pj = gA[j];
+                                float ex = x - pj.px; float ey = y - pj.py; float ez = z - pj.pz;
+                                float q = 1.0f - (ex * ex + ey * ey + ez * ez) * invr2;
+                                if (q > 0.0f) {
+                                    float w = q * q * q * gMeshNorm;
+                                    uint phase = PhaseOf((uint)j);
+                                    if (((gMeshHidden >> phase) & 1u) == 0u) {
+                                        if (phase == 0u) sum.x += w;
+                                        else if (phase == 1u) sum.y += w;
+                                        else if (phase == 2u) sum.z += w;
+                                        else sum.w += w;
+                                    }
+                                }
+                            }
+                            j = gNext[j];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    sum.x = sum.x / open; sum.y = sum.y / open; sum.z = sum.z / open; sum.w = sum.w / open;
+    gField[index] = sum;
+}
+
+struct MeshVertex { float x; float y; float z; float nx; float ny; float nz; float u; float v; float glow; };
+
+// The surface point of one cell: the middle of the points where the surface cuts its edges.
+MeshVertex CellVertex(uint i, uint j, uint k) {
+    float value[8];
+    float sx = 0.0f; float sy = 0.0f; float sz = 0.0f; float sw = 0.0f;
+    for (uint c = 0u; c < 8u; ++c) {
+        float4 f = gField[FieldIndex(i + (c & 1u), j + ((c >> 1) & 1u), k + ((c >> 2) & 1u))];
+        value[c] = f.x + f.y + f.z + f.w;
+        sx += f.x; sy += f.y; sz += f.z; sw += f.w;
+    }
+    float ax = 0.0f; float ay = 0.0f; float az = 0.0f; float cuts = 0.0f;
+    for (uint p = 0u; p < 8u; ++p) {
+        for (uint a = 0u; a < 3u; ++a) {
+)HLSL"
+    R"HLSL(            uint other = p | (1u << a);
+            if (other != p) {
+                float v0 = value[p]; float v1 = value[other];
+                if ((v0 >= gMeshIso) != (v1 >= gMeshIso)) {
+                    float t = (gMeshIso - v0) / (v1 - v0);
+                    ax += (float)(p & 1u); ay += (float)((p >> 1) & 1u); az += (float)((p >> 2) & 1u);
+                    if (a == 0u) ax += t; else if (a == 1u) ay += t; else az += t;
+                    cuts += 1.0f;
+                }
+            }
+        }
+    }
+    float inv = 1.0f / max(cuts, 1.0f);
+    ax *= inv; ay *= inv; az *= inv;
+    float gx = 0.0f; float gy = 0.0f; float gz = 0.0f;  // slope of the field there; the way out is downhill
+    for (uint q = 0u; q < 8u; ++q) {
+        float wx = (q & 1u) != 0u ? ax : 1.0f - ax;
+        float wy = (q & 2u) != 0u ? ay : 1.0f - ay;
+        float wz = (q & 4u) != 0u ? az : 1.0f - az;
+        gx += ((q & 1u) != 0u ? 1.0f : -1.0f) * wy * wz * value[q];
+        gy += ((q & 2u) != 0u ? 1.0f : -1.0f) * wx * wz * value[q];
+        gz += ((q & 4u) != 0u ? 1.0f : -1.0f) * wx * wy * value[q];
+    }
+    float len = max(sqrt(gx * gx + gy * gy + gz * gz), 1.0e-9f);
+    float whole = max(sx + sy + sz + sw, 1.0e-9f);
+    MeshVertex r;
+    r.x = gMeshX + ((float)i + ax) * gMeshCell;
+    r.y = gMeshY + ((float)j + ay) * gMeshCell;
+    r.z = gMeshZ + ((float)k + az) * gMeshCell;
+    r.nx = -gx / len; r.ny = -gy / len; r.nz = -gz / len;
+    r.u = 0.01f + 0.98f * (sy + sw) / whole;
+    r.v = 0.01f + 0.98f * (sz + sw) / whole;
+    r.glow = (sx * gMeshGlow.x + sy * gMeshGlow.y + sz * gMeshGlow.z + sw * gMeshGlow.w) / whole;
+    return r;
+}
+
+void WriteVertex(uint slot, MeshVertex v) {
+    uint o = 12u + 12u * slot;
+    gMesh[o + 0u] = asuint(v.x); gMesh[o + 1u] = asuint(v.y); gMesh[o + 2u] = asuint(v.z);
+    gMesh[o + 3u] = asuint(v.u); gMesh[o + 4u] = asuint(v.v);
+    gMesh[o + 5u] = asuint(v.nx); gMesh[o + 6u] = asuint(v.ny); gMesh[o + 7u] = asuint(v.nz);
+    gMesh[o + 8u] = asuint(v.glow); gMesh[o + 9u] = asuint(v.glow); gMesh[o + 10u] = asuint(v.glow);
+    gMesh[o + 11u] = 0u;
+}
+
+// One pair of triangles for every grid edge that the surface crosses.
+KERNEL(CSMesh) {
+    uint index = DTid.x;
+    if (index >= gMeshNx * gMeshNy * gMeshNz) return;
+    uint i = index % gMeshNx; uint j = (index / gMeshNx) % gMeshNy; uint k = index / (gMeshNx * gMeshNy);
+    bool inside = FieldTotal(i, j, k) >= gMeshIso;
+    for (uint a = 0u; a < 3u; ++a) {
+        uint ai = a == 0u ? 1u : 0u; uint aj = a == 1u ? 1u : 0u; uint ak = a == 2u ? 1u : 0u;  // along the edge
+        uint bi = ak; uint bj = ai; uint bk = aj;                                               // and the two ways across
+        uint ei = aj; uint ej = ak; uint ek = ai;
+        bool fits = i + 1u < gMeshNx && j + 1u < gMeshNy && k + 1u < gMeshNz &&
+                    i >= bi + ei && j >= bj + ej && k >= bk + ek;
+        if (fits) {
+            bool beyond = FieldTotal(i + ai, j + aj, k + ak) >= gMeshIso;
+            if (inside != beyond) {
+                MeshVertex v00 = CellVertex(i - bi - ei, j - bj - ej, k - bk - ek);
+                MeshVertex v10 = CellVertex(i - ei, j - ej, k - ek);
+                MeshVertex v11 = CellVertex(i, j, k);
+                MeshVertex v01 = CellVertex(i - bi, j - bj, k - bk);
+                bool keep = true;
+                if ((gFlags & 16u) != 0u) {
+                    float d = TerrainDistance(0.25f * (v00.x + v10.x + v11.x + v01.x), 0.25f * (v00.y + v10.y + v11.y + v01.y),
+                                              0.25f * (v00.z + v10.z + v11.z + v01.z)).w;
+                    keep = d >= -0.8f * gMeshCell;
+                }
+                if (keep) {
+                    uint first;
+                    InterlockedAdd(gMesh[0], 2u, first);
+                    if (first + 2u <= gMeshMaxTris) {
+                        uint slot = 3u * first;
+                        WriteVertex(slot + 0u, v00);
+                        if (inside) WriteVertex(slot + 1u, v10); else WriteVertex(slot + 1u, v01);
+                        WriteVertex(slot + 2u, v11);
+                        WriteVertex(slot + 3u, v00);
+                        WriteVertex(slot + 4u, v11);
+                        if (inside) WriteVertex(slot + 5u, v01); else WriteVertex(slot + 5u, v10);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lone particles, which no surface goes round, become small tetrahedra.
+KERNEL(CSDrops) {
+    uint i = DTid.x;
+    if (i >= gFluidCount || gMeshDrop <= 0.0f) return;
+    uint phase = PhaseOf(i);
+    if (((gMeshHidden >> phase) & 1u) != 0u) return;
+    Particle p = gA[i];
+    float x = (p.px - gMeshX) / gMeshCell; float y = (p.py - gMeshY) / gMeshCell; float z = (p.pz - gMeshZ) / gMeshCell;
+    if (!(x >= 0.0f && y >= 0.0f && z >= 0.0f && x < (float)(gMeshNx - 1u) && y < (float)(gMeshNy - 1u) && z < (float)(gMeshNz - 1u))) return;
+    uint ci = (uint)x; uint cj = (uint)y; uint ck = (uint)z;
+    float u = x - (float)ci; float v = y - (float)cj; float w = z - (float)ck;
+    float here = 0.0f;
+    for (uint q = 0u; q < 8u; ++q) {
+        here += FieldTotal(ci + (q & 1u), cj + ((q >> 1) & 1u), ck + ((q >> 2) & 1u)) *
+                ((q & 1u) != 0u ? u : 1.0f - u) * ((q & 2u) != 0u ? v : 1.0f - v) * ((q & 4u) != 0u ? w : 1.0f - w);
+    }
+    if (here >= gMeshLonely) return;
+    uint first;
+    InterlockedAdd(gMesh[0], 4u, first);
+    if (first + 4u > gMeshMaxTris) return;
+    MeshVertex t;
+    t.u = 0.01f + 0.98f * ((phase == 1u || phase == 3u) ? 1.0f : 0.0f);
+    t.v = 0.01f + 0.98f * (phase >= 2u ? 1.0f : 0.0f);
+    t.glow = gMeshGlow.x;
+    if (phase == 1u) t.glow = gMeshGlow.y; else if (phase == 2u) t.glow = gMeshGlow.z; else if (phase == 3u) t.glow = gMeshGlow.w;
+    // corners 0 (+++) 1 (+--) 2 (-+-) 3 (--+), and which three make each side: 012 031 023 132
+    for (uint f = 0u; f < 4u; ++f) {
+        uint c0 = f == 3u ? 1u : 0u;
+        uint c1 = f == 0u ? 1u : (f == 2u ? 2u : 3u);
+)HLSL"
+    R"HLSL(        uint c2 = f == 0u ? 2u : (f == 1u ? 1u : (f == 2u ? 3u : 2u));
+        uint missing = f == 0u ? 3u : (f == 1u ? 2u : (f == 2u ? 1u : 0u));   // a side faces away from the fourth corner
+        t.nx = (missing == 0u || missing == 1u) ? -0.57735027f : 0.57735027f;
+        t.ny = (missing == 0u || missing == 2u) ? -0.57735027f : 0.57735027f;
+        t.nz = (missing == 0u || missing == 3u) ? -0.57735027f : 0.57735027f;
+        for (uint e = 0u; e < 3u; ++e) {
+            uint c = e == 0u ? c0 : (e == 1u ? c1 : c2);
+            t.x = p.px + ((c == 0u || c == 1u) ? gMeshDrop : -gMeshDrop);
+            t.y = p.py + ((c == 0u || c == 2u) ? gMeshDrop : -gMeshDrop);
+            t.z = p.pz + ((c == 0u || c == 3u) ? gMeshDrop : -gMeshDrop);
+            WriteVertex(3u * (first + f) + e, t);
+        }
+    }
+}
+#endif
 )HLSL";
