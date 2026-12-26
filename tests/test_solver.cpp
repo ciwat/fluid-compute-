@@ -1236,6 +1236,20 @@ static void test_terrain() {
     CHECK(under == 0 && out == 0 && std::abs(mean() - before) < 0.03, "the hollow does not hold its pool");
     ps.reset();
     CHECK(std::abs(mean() - before) < 1e-4, "reset did not refill the pool");
+    FluidProp post;  // a pool goes round what stands in it
+    post.type = kPropCapsule; post.cx = -0.8f; post.a = 0.3f; post.b = 1.0f;
+    ps.set_prop(0, post);
+    const auto less = ps.fill_pool(-0.8f, 0.6f, -0.2f);
+    int inside = 0;
+    for (const auto& p : ps.positions()) inside += std::hypot(p.x + 0.8f, p.z) < 0.3f && std::abs(p.y) < 0.9f;
+    ps.step(1.0f / 120.0f);
+    CHECK(less.particles > 1500 && less.particles < pool.particles && inside == 0, "%d particles laid inside a post", inside);
+    const float with_post = ps.stats().max_speed;
+    ps.clear_props();
+    ps.fill_pool(-0.8f, 0.6f, -0.2f);
+    ps.step(1.0f / 120.0f);
+    std::printf("  fastest after one step: %.2f round a post, %.2f without\n", with_post, ps.stats().max_speed);
+    CHECK(with_post < 1.5f * ps.stats().max_speed + 0.5f, "the pool bursts out of the post at %.2f", with_post);
     ps.resize(300);
     CHECK(ps.count() == 300 && ps.positions().size() == 300, "resize after a pool");
 }

@@ -204,7 +204,7 @@ ground continues at the edge's height. Overhangs are not possible (use `prim` fo
 
 - The ground pushes back like the walls do (density and force of the missing half of the kernel, along the slope), and
   also holds on to the fluid, so a pool comes to rest. Rigid bodies collide with it too.
-- `pool X Z LEVEL` fills the hollow from (X, Z) outwards. The status outlet answers `pool PARTICLES OVERFLOW`;
+- `pool X Z LEVEL` fills the hollow from (X, Z) outwards, except where a `prim` stands. The status outlet answers `pool PARTICLES OVERFLOW`;
   OVERFLOW 1 means the fluid reaches the edge of the terrain at that level. `reset` fills the pool again.
 - Hollows with slopes below about 45 degrees work best. A cell of ground should not be smaller than a particle's
   spacing: finer detail is not felt.

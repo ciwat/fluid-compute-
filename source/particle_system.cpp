@@ -451,8 +451,13 @@ ParticleSystem::PoolFill ParticleSystem::fill_pool(float x, float z, float level
         // From the surface down, so that the pool starts level. Every lattice point above ground counts, so the pool gets
         // the volume of the hollow; the lowest ones are lifted a little off the ground.
         const float floor = std::max(ground(i, k), c.bounds_min);
-        for (float y = level - 0.5f * s; y >= floor; y -= s)
-            at.push_back({lo_x + (static_cast<float>(i) + 0.5f) * s, std::max(y, floor + 0.3f * s), lo_z + (static_cast<float>(k) + 0.5f) * s});
+        for (float y = level - 0.5f * s; y >= floor; y -= s) {
+            const FluidVec3 p{lo_x + (static_cast<float>(i) + 0.5f) * s, std::max(y, floor + 0.3f * s), lo_z + (static_cast<float>(k) + 0.5f) * s};
+            bool solid = false;  // nothing inside the props, or it would burst out of them
+            for (std::uint32_t q = 0; q < c.prop_count && !solid; ++q)
+                solid = c.props[q].type < kPropTypeCount && fluid_prop_distance(c.props[q], p.x, p.y, p.z) < 0.3f * s;
+            if (!solid) at.push_back(p);
+        }
         if (at.size() > 1000000) return result;
         if (i == 0 || k == 0 || i == nx - 1 || k == nz - 1) result.overflow = true;
         const long next[4][2] = {{i - 1, k}, {i + 1, k}, {i, k - 1}, {i, k + 1}};

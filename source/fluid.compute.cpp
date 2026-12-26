@@ -880,6 +880,7 @@ static void* fluid_compute_new(t_symbol*, long argc, t_atom* argv) {
     long count = 10000;
     if (argc > 0 && atom_gettype(argv) == A_LONG) count = atom_getlong(argv);
     if (argc > 1 && atom_gettype(argv + 1) == A_SYM) x->matrix_name = atom_getsym(argv + 1);
+    if (x->matrix_name == gensym("none")) x->matrix_name = _jit_sym_nothing;
     count = std::clamp<long>(count, 1, 1000000);
 
     x->system = new (std::nothrow) ParticleSystem(static_cast<std::uint32_t>(count));
