@@ -90,7 +90,7 @@ CBUFFER_BEGIN
     float gMeshX; float gMeshY; float gMeshZ; float gMeshCell;       // the surface mesh: see fluid_surface_mesh.h
     uint gMeshNx; uint gMeshNy; uint gMeshNz; uint gMeshMaxTris;
     float gMeshRadius; float gMeshNorm; float gMeshIso; float gMeshDrop;
-    uint gMeshHidden; float gMeshLonely; uint gPadMesh1; uint gPadMesh2;
+    uint gMeshHidden; float gMeshLonely; float gMeshGrain; float gMeshGrainLength;
     float4 gMeshGlow;
 CBUFFER_END
 
@@ -117,9 +117,9 @@ StructuredBuffer<float>      gBodyData REG(t0);
 StructuredBuffer<float>      gProps REG(t1);
 StructuredBuffer<float>      gTerrain REG(t2);  // heights, x running fastest
 
-// Repeats fluid_prop_distance().
 )HLSL"
-    R"HLSL(float PropDistance(uint o, float x, float y, float z) {
+    R"HLSL(// Repeats fluid_prop_distance().
+float PropDistance(uint o, float x, float y, float z) {
     float rx = x - gProps[o + 0u]; float ry = y - gProps[o + 1u]; float rz = z - gProps[o + 2u];
     float qx = -gProps[o + 4u]; float qy = -gProps[o + 5u]; float qz = -gProps[o + 6u]; float qw = gProps[o + 7u];
     float tx = 2.0f * (qy * rz - qz * ry); float ty = 2.0f * (qz * rx - qx * rz); float tz = 2.0f * (qx * ry - qy * rx);
@@ -990,19 +990,24 @@ KERNEL(CSField) {
 struct MeshVertex { float x; float y; float z; float nx; float ny; float nz; float u; float v; float glow; };
 
 // The surface point of one cell: the middle of the points where the surface cuts its edges.
+float PageCoordinate(float share, float x) {  // repeats page_coordinate()
+    float t = x / gMeshGrainLength;
+    return 0.01f + gMeshGrain + (0.98f - 2.0f * gMeshGrain) * share + gMeshGrain * (4.0f * abs(t - floor(t) - 0.5f) - 1.0f);
+}
+
 MeshVertex CellVertex(uint i, uint j, uint k) {
     float value[8];
     float sx = 0.0f; float sy = 0.0f; float sz = 0.0f; float sw = 0.0f;
     for (uint c = 0u; c < 8u; ++c) {
         float4 f = gField[FieldIndex(i + (c & 1u), j + ((c >> 1) & 1u), k + ((c >> 2) & 1u))];
-        value[c] = f.x + f.y + f.z + f.w;
+)HLSL"
+    R"HLSL(        value[c] = f.x + f.y + f.z + f.w;
         sx += f.x; sy += f.y; sz += f.z; sw += f.w;
     }
     float ax = 0.0f; float ay = 0.0f; float az = 0.0f; float cuts = 0.0f;
     for (uint p = 0u; p < 8u; ++p) {
         for (uint a = 0u; a < 3u; ++a) {
-)HLSL"
-    R"HLSL(            uint other = p | (1u << a);
+            uint other = p | (1u << a);
             if (other != p) {
                 float v0 = value[p]; float v1 = value[other];
                 if ((v0 >= gMeshIso) != (v1 >= gMeshIso)) {
@@ -1032,8 +1037,8 @@ MeshVertex CellVertex(uint i, uint j, uint k) {
     r.y = gMeshY + ((float)j + ay) * gMeshCell;
     r.z = gMeshZ + ((float)k + az) * gMeshCell;
     r.nx = -gx / len; r.ny = -gy / len; r.nz = -gz / len;
-    r.u = 0.01f + 0.98f * (sy + sw) / whole;
-    r.v = 0.01f + 0.98f * (sz + sw) / whole;
+    r.u = PageCoordinate((sy + sw) / whole, r.x + 0.5f * r.y);
+    r.v = PageCoordinate((sz + sw) / whole, r.z + 0.5f * r.y);
     r.glow = (sx * gMeshGlow.x + sy * gMeshGlow.y + sz * gMeshGlow.z + sw * gMeshGlow.w) / whole;
     return r;
 }
@@ -1111,16 +1116,16 @@ KERNEL(CSDrops) {
     InterlockedAdd(gMesh[0], 4u, first);
     if (first + 4u > gMeshMaxTris) return;
     MeshVertex t;
-    t.u = 0.01f + 0.98f * ((phase == 1u || phase == 3u) ? 1.0f : 0.0f);
-    t.v = 0.01f + 0.98f * (phase >= 2u ? 1.0f : 0.0f);
+    t.u = PageCoordinate((phase == 1u || phase == 3u) ? 1.0f : 0.0f, p.px + 0.5f * p.py);
+    t.v = PageCoordinate(phase >= 2u ? 1.0f : 0.0f, p.pz + 0.5f * p.py);
     t.glow = gMeshGlow.x;
-    if (phase == 1u) t.glow = gMeshGlow.y; else if (phase == 2u) t.glow = gMeshGlow.z; else if (phase == 3u) t.glow = gMeshGlow.w;
+)HLSL"
+    R"HLSL(    if (phase == 1u) t.glow = gMeshGlow.y; else if (phase == 2u) t.glow = gMeshGlow.z; else if (phase == 3u) t.glow = gMeshGlow.w;
     // corners 0 (+++) 1 (+--) 2 (-+-) 3 (--+), and which three make each side: 012 031 023 132
     for (uint f = 0u; f < 4u; ++f) {
         uint c0 = f == 3u ? 1u : 0u;
         uint c1 = f == 0u ? 1u : (f == 2u ? 2u : 3u);
-)HLSL"
-    R"HLSL(        uint c2 = f == 0u ? 2u : (f == 1u ? 1u : (f == 2u ? 3u : 2u));
+        uint c2 = f == 0u ? 2u : (f == 1u ? 1u : (f == 2u ? 3u : 2u));
         uint missing = f == 0u ? 3u : (f == 1u ? 2u : (f == 2u ? 1u : 0u));   // a side faces away from the fourth corner
         t.nx = (missing == 0u || missing == 1u) ? -0.57735027f : 0.57735027f;
         t.ny = (missing == 0u || missing == 2u) ? -0.57735027f : 0.57735027f;

@@ -80,7 +80,7 @@ struct FluidGpuParams {
     float mesh_radius, mesh_norm, mesh_iso, mesh_drop;
     std::uint32_t mesh_hidden;
     float mesh_lonely;
-    std::uint32_t pad_mesh1, pad_mesh2;
+    float mesh_grain, mesh_grain_length;
     float mesh_glow[4];
 };
 static_assert(sizeof(FluidGpuParams) == 928, "cbuffer layout mismatch");
@@ -288,6 +288,7 @@ public:
             p.mesh_norm = fluid_lattice_norm(config_.particle_spacing, p.mesh_radius);
             p.mesh_iso = m.iso; p.mesh_drop = m.drop * config_.particle_spacing * 0.57735027f;
             p.mesh_hidden = fluid_mesh_hidden_phases(config_); p.mesh_lonely = kFluidMeshLonely;
+            p.mesh_grain = m.grain; p.mesh_grain_length = m.grain_length;
             std::memcpy(p.mesh_glow, m.glow, sizeof p.mesh_glow);
         }
         p.emit_first = batch.first; p.emit_count = batch.count; p.emit_seq = batch.sequence; p.emit_dt = batch.dt;

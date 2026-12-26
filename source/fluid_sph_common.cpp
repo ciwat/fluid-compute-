@@ -52,6 +52,8 @@ FluidSPHConfig fluid_sanitize_config(const FluidSPHConfig& c, const FluidSPHConf
     m.radius = std::clamp(m.radius, 1.2f, 4.0f);
     m.iso = std::clamp(m.iso, 0.05f, 0.95f);
     m.drop = std::clamp(m.drop, 0.0f, 2.0f);
+    m.grain = std::clamp(m.grain, 0.0f, 0.2f);
+    m.grain_length = std::max(m.grain_length, 1.0e-2f);
     if (!(c.bounds_min < c.bounds_max)) {
         out.bounds_min = previous.bounds_min;
         out.bounds_max = previous.bounds_max;

@@ -36,6 +36,12 @@ struct Field {
     float total(int i, int j, int k) const { const float* p = point(i, j, k); return p[0] + p[1] + p[2] + p[3]; }
 };
 
+// Where on the page a share of 0 .. 1 at position x reads its colour. Never quite the edge, where the page would repeat.
+float page_coordinate(const FluidMeshSpec& m, float share, float x) {
+    const float t = x / m.grain_length;
+    return 0.01f + m.grain + (0.98f - 2.0f * m.grain) * share + m.grain * (4.0f * std::abs(t - std::floor(t) - 0.5f) - 1.0f);
+}
+
 struct Vertex { float x, y, z, nx, ny, nz, u, v, glow; };
 
 // The surface point of one cell: the middle of the points where the surface cuts its edges.
@@ -72,8 +78,8 @@ Vertex cell_vertex(const Field& f, int i, int j, int k) {
     r.y = f.m.y0 + (static_cast<float>(j) + at[1]) * f.m.cell;
     r.z = f.m.z0 + (static_cast<float>(k) + at[2]) * f.m.cell;
     r.nx = -g[0] / len; r.ny = -g[1] / len; r.nz = -g[2] / len;
-    r.u = 0.01f + 0.98f * (share[1] + share[3]) / all;
-    r.v = 0.01f + 0.98f * (share[2] + share[3]) / all;
+    r.u = page_coordinate(f.m, (share[1] + share[3]) / all, r.x + 0.5f * r.y);
+    r.v = page_coordinate(f.m, (share[2] + share[3]) / all, r.z + 0.5f * r.y);
     r.glow = (share[0] * f.m.glow[0] + share[1] * f.m.glow[1] + share[2] * f.m.glow[2] + share[3] * f.m.glow[3]) / all;
     return r;
 }
@@ -177,8 +183,8 @@ void fluid_surface_mesh(const FluidParticle* particles, const FluidRenderState* 
         if (here >= kFluidMeshLonely) continue;
         if (out.size() + 12 * kFluidMeshVertexFloats > cap) return;
         Vertex t{};
-        t.u = 0.01f + 0.98f * ((phase == 1 || phase == 3) ? 1.0f : 0.0f);
-        t.v = 0.01f + 0.98f * (phase >= 2 ? 1.0f : 0.0f);
+        t.u = page_coordinate(m, (phase == 1 || phase == 3) ? 1.0f : 0.0f, pt.px + 0.5f * pt.py);
+        t.v = page_coordinate(m, phase >= 2 ? 1.0f : 0.0f, pt.pz + 0.5f * pt.py);
         t.glow = m.glow[phase];
         for (const auto& tri : face) {
             float s[3] = {0, 0, 0};

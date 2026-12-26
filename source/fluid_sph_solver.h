@@ -91,6 +91,8 @@ struct FluidMeshSpec {
     float iso = 0.5f;                   // where between empty (0) and full (1) the surface lies
     float drop = 0.45f;                 // size of lone drops in particle spacings, 0 = none
     float glow[kFluidMaxPhases] = {0.0f, 0.0f, 0.0f, 0.0f};  // light each fluid gives off
+    float grain = 0.0f;                 // 0 .. 0.2: how far the texture coordinate wanders about the mixture's place on the
+    float grain_length = 1.0f;          // page, there and back within this length, so that one fluid shows a patch of texture
 };
 constexpr int kFluidMeshMaxDim = 128;
 constexpr std::size_t kFluidMeshMaxPoints = 1u << 20;

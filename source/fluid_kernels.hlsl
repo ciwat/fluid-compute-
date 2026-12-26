@@ -87,7 +87,7 @@ CBUFFER_BEGIN
     float gMeshX; float gMeshY; float gMeshZ; float gMeshCell;       // the surface mesh: see fluid_surface_mesh.h
     uint gMeshNx; uint gMeshNy; uint gMeshNz; uint gMeshMaxTris;
     float gMeshRadius; float gMeshNorm; float gMeshIso; float gMeshDrop;
-    uint gMeshHidden; float gMeshLonely; uint gPadMesh1; uint gPadMesh2;
+    uint gMeshHidden; float gMeshLonely; float gMeshGrain; float gMeshGrainLength;
     float4 gMeshGlow;
 CBUFFER_END
 
@@ -980,6 +980,11 @@ KERNEL(CSField) {
 struct MeshVertex { float x; float y; float z; float nx; float ny; float nz; float u; float v; float glow; };
 
 // The surface point of one cell: the middle of the points where the surface cuts its edges.
+float PageCoordinate(float share, float x) {  // repeats page_coordinate()
+    float t = x / gMeshGrainLength;
+    return 0.01f + gMeshGrain + (0.98f - 2.0f * gMeshGrain) * share + gMeshGrain * (4.0f * abs(t - floor(t) - 0.5f) - 1.0f);
+}
+
 MeshVertex CellVertex(uint i, uint j, uint k) {
     float value[8];
     float sx = 0.0f; float sy = 0.0f; float sz = 0.0f; float sw = 0.0f;
@@ -1021,8 +1026,8 @@ MeshVertex CellVertex(uint i, uint j, uint k) {
     r.y = gMeshY + ((float)j + ay) * gMeshCell;
     r.z = gMeshZ + ((float)k + az) * gMeshCell;
     r.nx = -gx / len; r.ny = -gy / len; r.nz = -gz / len;
-    r.u = 0.01f + 0.98f * (sy + sw) / whole;
-    r.v = 0.01f + 0.98f * (sz + sw) / whole;
+    r.u = PageCoordinate((sy + sw) / whole, r.x + 0.5f * r.y);
+    r.v = PageCoordinate((sz + sw) / whole, r.z + 0.5f * r.y);
     r.glow = (sx * gMeshGlow.x + sy * gMeshGlow.y + sz * gMeshGlow.z + sw * gMeshGlow.w) / whole;
     return r;
 }
@@ -1100,8 +1105,8 @@ KERNEL(CSDrops) {
     InterlockedAdd(gMesh[0], 4u, first);
     if (first + 4u > gMeshMaxTris) return;
     MeshVertex t;
-    t.u = 0.01f + 0.98f * ((phase == 1u || phase == 3u) ? 1.0f : 0.0f);
-    t.v = 0.01f + 0.98f * (phase >= 2u ? 1.0f : 0.0f);
+    t.u = PageCoordinate((phase == 1u || phase == 3u) ? 1.0f : 0.0f, p.px + 0.5f * p.py);
+    t.v = PageCoordinate(phase >= 2u ? 1.0f : 0.0f, p.pz + 0.5f * p.py);
     t.glow = gMeshGlow.x;
     if (phase == 1u) t.glow = gMeshGlow.y; else if (phase == 2u) t.glow = gMeshGlow.z; else if (phase == 3u) t.glow = gMeshGlow.w;
     // corners 0 (+++) 1 (+--) 2 (-+-) 3 (--+), and which three make each side: 012 031 023 132

@@ -128,6 +128,7 @@ public:
         gMeshRadius = fluid_mesh_radius(cfg_); gMeshNorm = fluid_lattice_norm(cfg_.particle_spacing, gMeshRadius);
         gMeshIso = m.iso; gMeshDrop = m.drop * cfg_.particle_spacing * 0.57735027f;
         gMeshHidden = fluid_mesh_hidden_phases(cfg_); gMeshLonely = kFluidMeshLonely;
+        gMeshGrain = m.grain; gMeshGrainLength = m.grain_length;
         gMeshGlow = {m.glow[0], m.glow[1], m.glow[2], m.glow[3]};
         const std::size_t points = static_cast<std::size_t>(m.nx) * m.ny * m.nz;
         std::vector<float4> field(points);

@@ -67,6 +67,7 @@ jit.matrix 3 float32 10000 1 @name fluid_positions @thru 0
 | `mesh 0` / `mesh 1` | switch the surface mesh off (default) or on |
 | `meshbox X0 Y0 Z0 CELL NX NY NZ [MAX]` | where the surface is looked for, the cell size, and the most triangles (default 8000) |
 | `meshshape RADIUS ISO DROP` | smoothing radius in spacings (2), level of the surface (0.5), size of lone drops (0.45) |
+| `meshgrain AMOUNT LENGTH` | lets the texture coordinate wander by AMOUNT (0 to 0.2) there and back within LENGTH, so that a pure fluid shows a patch of texture instead of one flat colour |
 | `glow G0 [G1 G2 G3]` | light each fluid adds to its own surface |
 | `bench N` | run N steps, waiting for the GPU each time; status outlet: `bench_ms`, the mean |
 | `dt SECONDS` | frame time, clamped to 0 to 0.02 (default 1/120) |

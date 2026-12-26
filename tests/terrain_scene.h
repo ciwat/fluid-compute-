@@ -23,7 +23,7 @@ inline std::shared_ptr<FluidTerrain> hollow_terrain() {
 inline FluidMeshSpec hollow_mesh() {
     FluidMeshSpec m;
     m.x0 = -2.4f; m.y0 = -1.3f; m.z0 = -2.4f; m.cell = 0.2f; m.nx = 25; m.ny = 14; m.nz = 25; m.max_triangles = 8000;
-    m.glow[1] = 0.5f;
+    m.glow[1] = 0.5f; m.grain = 0.08f; m.grain_length = 0.9f;
     return m;
 }
 

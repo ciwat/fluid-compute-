@@ -771,6 +771,13 @@ static void fluid_compute_meshshape(t_fluid_compute* x, double radius, double is
     if (x->mesh_on) fluid_compute_apply_mesh(x);
 }
 
+// meshgrain AMOUNT LENGTH: lets the texture coordinate wander by AMOUNT (0 to 0.2) there and back within LENGTH.
+static void fluid_compute_meshgrain(t_fluid_compute* x, double amount, double length) {
+    if (!x || !x->system || !x->mesh) return;
+    x->mesh->grain = static_cast<float>(amount); x->mesh->grain_length = static_cast<float>(length);
+    if (x->mesh_on) fluid_compute_apply_mesh(x);
+}
+
 // glow G0 [G1 G2 G3]: light each fluid adds to its own surface (the mesh's vertex colour).
 static void fluid_compute_glow(t_fluid_compute* x, t_symbol*, long argc, t_atom* argv) {
     if (!x || !x->system || !x->mesh) return;
@@ -826,7 +833,7 @@ static void fluid_compute_info(t_fluid_compute* x) {
 static void fluid_compute_assist(t_fluid_compute*, void* /*b*/, long m, long a, char* s) {
     if (m == ASSIST_INLET) {
         snprintf(s, 256, "bang/step, init, reset, gravity, dt, bounds, param, backend, matrix, instances, "
-                         "objects, shapes, phases, phase, fill, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, body, clearbodies, terrain, pool, mesh, meshbox, meshshape, glow, bench, emit, info");
+                         "objects, shapes, phases, phase, fill, assignshape, shape_scale, shape_offset, tilt, grid, gridsize, gridrange, body, clearbodies, terrain, pool, mesh, meshbox, meshshape, meshgrain, glow, bench, emit, info");
         return;
     }
     switch (a) {
@@ -962,6 +969,7 @@ C74_EXPORT void ext_main(void*) {
     fluid_compute_add(c, (method)fluid_compute_mesh, "mesh", A_LONG, 0);
     fluid_compute_add(c, (method)fluid_compute_meshbox, "meshbox", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_meshshape, "meshshape", A_FLOAT, A_FLOAT, A_FLOAT, 0);
+    fluid_compute_add(c, (method)fluid_compute_meshgrain, "meshgrain", A_FLOAT, A_FLOAT, 0);
     fluid_compute_add(c, (method)fluid_compute_glow, "glow", A_GIMME, 0);
     fluid_compute_add(c, (method)fluid_compute_bench, "bench", A_LONG, 0);
     class_register(CLASS_BOX, c);
